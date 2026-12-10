@@ -15,6 +15,8 @@
 #include <EEPROM.h>
 
 #include "DebugLog.h"
+#include "ESP32DebugData.h"
+#include "ESP32DebugDataWeb.h"
 
 #include "alpaca_api/Alpaca_Errors.h"
 #include "alpaca_api/Alpaca_Management.h"
@@ -40,6 +42,8 @@ AlpacaManagement *management = new AlpacaManagement();
 AlpacaDiscovery *discovery = nullptr; // Will be initialized after WiFi connection
 WiFiConfig wifiConfig; // WiFi configuration manager
 
+ESP32DebugDataWeb *debugDataWeb = nullptr;
+
 ArduinoSwitch *switchDevice = nullptr;
 
 
@@ -47,6 +51,9 @@ const int ledPin = 2; // GPIO2 is the built-in LED on most ESP8266 boards
 
 void setup()
 {
+  
+  AddDebugData(INFO_MSG, 0);
+
   LOG_INFO("Start Setup");
   pinMode(ledPin, OUTPUT);
   LOG_INFO("Pin mode set for LED pin %d", ledPin);
@@ -81,6 +88,7 @@ void setup()
 }
   else {
     LOG_WARN("No valid WiFi credentials found in EEPROM. Please connect to the device's Access Point and configure WiFi settings.");
+    AddDebugData(WARN_NO_WIFI_CREDENTIALS, 0);
     wifiSSID = ""; // Empty SSID will trigger AP mode
   }
   // Check if connection was successful
@@ -94,7 +102,7 @@ void setup()
     // Connection failed - start AP mode
     LOG_WARN("Failed to connect to WiFi network: %s", wifiSSID.c_str());
     LOG_INFO("Starting Access Point mode...");
-    
+    AddDebugData(WARN_WIFI_FAILED_TO_CONNECT, 0);
     WiFi.mode(WIFI_AP);
     
     // Create AP name from hostname
@@ -116,6 +124,11 @@ void setup()
 
   try
   {
+    
+    LOG_INFO("Start Debug Web->registerDebugDataHandler(server);");
+    debugDataWeb = new ESP32DebugDataWeb();
+    debugDataWeb->registerWebHandlers(server);    
+    LOG_INFO("Done Debug Web->registerDebugDataHandler(server);");
 
     LOG_INFO("Start management->registerManagementHandlers(server);");
     management->registerManagementHandlers(server);

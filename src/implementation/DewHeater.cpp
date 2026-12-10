@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include "DebugLog.h"
+#include "ESP32DebugData.h"
 
 namespace {
 struct DhtAmbientCacheEntry {
@@ -122,6 +123,7 @@ bool DewHeater::update() {
         temperatureC = -273.15f;
         humidityPercent = NAN;
         dewPointC = NAN;
+        AddDebugData(ERROR_DHT_READ_FAILURE, dhtPin);
         LOG_ERROR("Failed to read from DHT sensor on pin " + String(dhtPin) + ": humidity=" + String(newHumidity) + " temperature=" + String(newTemperature));
 
         if (dhtPin <= 16) {
@@ -132,6 +134,7 @@ bool DewHeater::update() {
             dewPointC = cache.dewPointC;
             sensorValid = true;
             LOG_WARN("Using cached DHT values for pin " + String(dhtPin) + " (last read " + String(now - cache.lastReadMs) + " ms ago)");
+
           }
         }
       } else {
@@ -275,6 +278,7 @@ float DewHeater::readNtcTemperatureC() const {
 
   if (seriesResistorOhm <= 0.0f || nominalResistanceOhm <= 0.0f || nominalTemperatureK <= 0.0f || beta <= 0.0f) {
     LOG_ERROR("Invalid NTC parameters");
+    AddDebugData(ERROR_NTC_INVALID_PARAMETERS, heaterTempSensorPin);
     return NAN;
   }
 
@@ -293,6 +297,7 @@ float DewHeater::readNtcTemperatureC() const {
   }
 
   if (adc <= 0 || adc >= (int)adcMax) {
+    AddDebugData(ERROR_NTC_INVALID_ADC_READING, heaterTempSensorPin, adc);
     LOG_ERROR("Invalid ADC reading for NTC: " + String(adc));
     return NAN;
   }
@@ -307,11 +312,13 @@ float DewHeater::readNtcTemperatureC() const {
   float denominator = adcMax * vcc - (float)adc * adcVref;
   if (denominator <= 0.0f) {
     LOG_ERROR("NTC denominator <= 0, check VCC/Vref settings");
+    AddDebugData(ERROR_NTC_INVALID_DENOMINATOR, heaterTempSensorPin, adc);
     return NAN;
   }
   float resistance = seriesResistorOhm * numerator / denominator;
   if (resistance <= 0.0f || isnan(resistance) || isinf(resistance)) {
     LOG_ERROR("Calculated invalid resistance for NTC: " + String(resistance));
+    AddDebugData(ERROR_NTC_INVALID_RESISTANCE, heaterTempSensorPin, adc);
     return NAN;
   }
 
@@ -319,6 +326,7 @@ float DewHeater::readNtcTemperatureC() const {
   float invT = (1.0f / nominalTemperatureK) + (lnRatio / beta);
   if (invT <= 0.0f || isnan(invT) || isinf(invT)) {
     LOG_ERROR("Calculated invalid inverse temperature for NTC: " + String(invT));
+    AddDebugData(ERROR_NTC_INVALID_INVERSE_TEMPERATURE, heaterTempSensorPin, adc);
     return NAN;
   }
 

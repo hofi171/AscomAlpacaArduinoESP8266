@@ -2,6 +2,7 @@
 #define ARDUINO_SWITCH_H
 
 #include "alpaca_api/Alpaca_Device_Switch.h"
+#include "ESP32DebugData.h"
 #include "DewHeater.h"
 #include "WiFi_Config.h"
 #include <ESP8266WiFi.h>
@@ -110,7 +111,6 @@ private:
   uint32_t pendingRecreateMask;     // Bitmask of switches requiring DewHeater recreation
   bool pendingSaveAllEeprom;        // Save request deferred from HTTP handler to loop context
   bool ledDisabled;                 // True when onboard LED should be disabled (GPIO2 HIGH)
-
   // ---- Client connection tracking / watchdog ----
   // When the last connected Alpaca client disconnects (or times out), all dew
   // heaters are disabled so they don't run unattended.
@@ -133,7 +133,7 @@ private:
   static const int      EEPROM_SW_ENTRY_SIZE = sizeof(SwitchEEPROMData);
   static const int      EEPROM_LED_ADDR      = EEPROM_SW_DATA_ADDR + EEPROM_SW_MAX * EEPROM_SW_ENTRY_SIZE; // 1 byte: 0xAB=disabled
   static const int      EEPROM_DH_SAFETY_ADDR = EEPROM_LED_ADDR + 1; // 4 floats: slot1_min, slot1_max, slot2_min, slot2_max (16 bytes)
-
+  
   bool usesDewHeaterHelper(SwitchType type) const {
     return type == SwitchType::DewHeater ||
            type == SwitchType::DHT22Temp ||
@@ -1199,6 +1199,8 @@ public:
       [this](AsyncWebServerRequest *r){ this->dewHeaterSlotGetHandler(2, r); });
     server.on((dhBase + "/2").c_str(), HTTP_POST,
       [this](AsyncWebServerRequest *r){ this->dewHeaterSlotPostHandler(2, r); });
+    server.on((dhBase + "/debug").c_str(), HTTP_GET,
+      [this](AsyncWebServerRequest *r){ this->dewHeaterDebugGetHandler(r); });
 
     // Dedicated DHT22 sensor setup endpoint
     String dht22Base = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/dht22";
@@ -1246,6 +1248,7 @@ public:
                        int outputPin = -1, bool isPWM = false) {
     if (!isValidSwitchId(id)) {
       LOG_DEBUG("ERROR: Invalid switch ID: " + String(id));
+      AddDebugData(ERROR_INVALID_SWITCH_ID,id);
       return;
     }
     
@@ -1419,6 +1422,7 @@ public:
     if (!isValidSwitchId(switchNumber)) return;
     if (!switches[switchNumber].canWrite) {
       LOG_DEBUG("ERROR: Switch " + String(switchNumber) + " is not writable");
+      AddDebugData(ERROR_SWITCH_NOT_WRITABLE,switchNumber);
       return;
     }
     
@@ -1442,10 +1446,12 @@ public:
     if (!isValidSwitchId(switchNumber)) return;
     if (switches[switchNumber].type == SwitchType::DewHeaterOutputPct) {
       LOG_DEBUG("ERROR: Switch " + String(switchNumber) + " is read-only (heater output %)");
+      AddDebugData(ERROR_SWITCH_READ_ONLY,switchNumber);
       return;
     }
     if (!switches[switchNumber].canWrite) {
       LOG_DEBUG("ERROR: Switch " + String(switchNumber) + " is not writable");
+      AddDebugData(ERROR_SWITCH_NOT_WRITABLE,switchNumber);
       return;
     }
     
@@ -1480,6 +1486,7 @@ public:
   void SetSwitch(int switchNumber, bool state) override {
     if (!isValidSwitchId(switchNumber)) return;
     if (!switches[switchNumber].canWrite) {
+      AddDebugData(ERROR_SWITCH_NOT_WRITABLE,switchNumber);
       LOG_ERROR("Switch " + String(switchNumber) + " (" + switches[switchNumber].name.c_str() + ") is not writable");
       return;
     }
@@ -1510,10 +1517,12 @@ public:
   void SetSwitchValue(int switchNumber, double value) override {
     if (!isValidSwitchId(switchNumber)) return;
     if (switches[switchNumber].type == SwitchType::DewHeaterOutputPct) {
+      AddDebugData(ERROR_SWITCH_READ_ONLY,switchNumber);
       LOG_ERROR("Switch " + String(switchNumber) + " (" + switches[switchNumber].name.c_str() + ") is read-only (heater output %)");
       return;
     }
     if (!switches[switchNumber].canWrite) {
+      AddDebugData(ERROR_SWITCH_NOT_WRITABLE,switchNumber);
       LOG_ERROR("Switch " + String(switchNumber) + " (" + switches[switchNumber].name.c_str() + ") is not writable");
       return;
     }
@@ -1729,6 +1738,78 @@ public:
     response->print("<p><input type='submit' value='Save Dew Heater "); response->print(slot); response->print("'></p>");
     response->print("</form></div>");
     response->print("<p><a href='"); response->print(setupUrl); response->print("?bank=2'>Back to Dew Heater Overview</a></p>");
+    response->print("</body></html>");
+    request->send(response);
+  }
+
+    /** Dedicated GET handler for dew heater debug */
+  void dewHeaterDebugGetHandler(AsyncWebServerRequest *request) {
+    enforceReservedSwitchRoles();
+    String setupUrl = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/setup";
+    String slotUrl  = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/dewheater/debug";
+
+    if (ESP.getFreeHeap() < 5000) {
+      request->send(200, "text/html",
+        "<html><body><h2>Dew Heater Debug </h2>"
+        "<p>Low memory. <a href='" + slotUrl + "'>Reload</a></p></body></html>");
+      return;
+    }
+
+    AsyncResponseStream *response = request->beginResponseStream("text/html");
+    if (response == nullptr) { request->send(500, "text/plain", "Failed to create response"); return; }
+
+    response->print("<!DOCTYPE html><html><head>");
+    response->print("<meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1.0'>");
+    response->print("<title>Dew Heater Debug </title>");
+    response->print("<style>body{font-family:Arial,sans-serif;margin:20px;} .card{border:1px solid #ddd;padding:12px;margin-bottom:14px;} label{display:block;margin:6px 0 2px;} input,select{width:100%;padding:6px;box-sizing:border-box;} .help{font-size:.85em;color:#666;}</style></head><body>");
+    response->print("<h1>Dew Heater Debug</h1>");
+    response->print("<p><a href='"); response->print(setupUrl); response->print("?bank=2'>Back to Dew Heater Overview</a> &nbsp; <a href='"); response->print(setupUrl); response->print("'>Main Setup</a></p>");
+
+    response->print("<div class='card'>");
+    response->print("<p>Current Dew Heater Status:</p>");
+    for (int slot = 1; slot <= 2; slot++) {
+      int i = getDewHeaterSwitchIndexFromSlot(slot);
+      if (!isValidSwitchId(i)) continue;
+      response->print("<h3>Dew Heater "); response->print(slot); response->print("</h3>");
+      response->print("<p>Switch "); response->print(i); response->print(" = heater control &nbsp;|&nbsp; Switch "); response->print(getDewHeaterTempSwitchIndexFromSlot(slot)); response->print(" = heater temperature</p>");
+      if (dewHeaters[i] != nullptr) {
+        char fb[16];
+        response->print("<p>Current Heater Temperature: ");
+        if (dewHeaters[i]->isHeaterTemperatureValid()) { dtostrf(dewHeaters[i]->getHeaterTemperatureC(), 4, 2, fb); response->print(fb); } else { response->print("n/a"); }
+        response->print(" &deg;C</p>");
+        response->print("<p>Current Dew Point: ");
+        if (dewHeaters[i]->isSensorValid()) { dtostrf(dewHeaters[i]->getDewPointC(), 4, 2, fb); response->print(fb); } else { response->print("n/a"); }
+        response->print(" &deg;C</p>");
+      } else {
+        response->print("<p>Dew Heater not initialized.</p>");
+      }
+    }
+
+    bool hasDebugData = false;
+    for (uint32_t bufferItem = 0; bufferItem < DebugBufferSize; bufferItem++) {
+      /* code */
+      if(debugDataBuffer[bufferItem].milliseconds > 0) {
+        hasDebugData = true;
+        response->print("<p>");
+        response->print(debugDataBuffer[bufferItem].milliseconds);
+        response->print("ms - ");
+        response->print(debugDataBuffer[bufferItem].ErrorCode);
+        response->print(" P1:");
+        response->print(debugDataBuffer[bufferItem].Parameter1);
+        response->print(" P2:");
+        response->print(debugDataBuffer[bufferItem].Parameter2);
+        response->print(" P3:");
+        response->print(debugDataBuffer[bufferItem].Parameter3);
+        response->print(" P4:");
+        response->print(debugDataBuffer[bufferItem].Parameter4);
+        response->print("</p>");
+      }
+    }
+
+    if(!hasDebugData) {
+      response->print("<p>No debug data available.</p>");
+    }
+    
     response->print("</body></html>");
     request->send(response);
   }
