@@ -8,6 +8,36 @@
     "/^C:\\\\Users\\\\phofmann_adm\\\\\\.platformio\\\\penv\\\\Scripts\\\\platformio\\.exe run$/": {
       "approve": true,
       "matchCommandLine": true
+    },
+    "/^Rename-Item \"d:\\\\Development\\\\github\\\\AscomAlpacaArduinoESP8266\\\\src\\\\implementation\\\\MySwitch\\.h\" \"ArduinoSwitch\\.h\"$/": {
+      "approve": true,
+      "matchCommandLine": true
+    },
+    "&": true,
+    "/^& \"C:\\\\Users\\\\phofmann_adm\\\\\\.platformio\\\\penv\\\\Scripts\\\\platformio\\.exe\" run --target upload$/": {
+      "approve": true,
+      "matchCommandLine": true
+    },
+    "/^& \"C:\\\\Users\\\\phofmann_adm\\\\\\.platformio\\\\penv\\\\Scripts\\\\platformio\\.exe\" run$/": {
+      "approve": true,
+      "matchCommandLine": true
+    },
+    "pio": true,
+    "ForEach-Object": true,
+    "/^pio run 2>&1 \\| Tee-Object -Variable buildOutput; \\$buildOutput \\| Select-Object -Last 60$/": {
+      "approve": true,
+      "matchCommandLine": true
+    },
+    "Get-Command": true,
+    "Test-Path": true,
+    "/^& \"C:\\\\Users\\\\phofmann_adm\\\\\\.platformio\\\\penv\\\\Scripts\\\\pio\\.exe\" run 2>&1 \\| Select-Object -Last 60$/": {
+      "approve": true,
+      "matchCommandLine": true
+    },
+    "Set-Content": true,
+    "/^C:\\\\Users\\\\peter\\\\\\.platformio\\\\penv\\\\Scripts\\\\platformio\\.exe run$/": {
+      "approve": true,
+      "matchCommandLine": true
     }
   }
 }

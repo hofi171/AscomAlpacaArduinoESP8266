@@ -1,5 +1,6 @@
 // You can also set default log level by defining macro (default: INFO)
-#define DEBUGLOG_DEFAULT_LOG_LEVEL_INFO
+// Levels: TRACE, DEBUG, INFO, WARN, ERROR, FATAL
+#define DEBUG_LOG_LEVEL LOG_LEVEL_DEBUG
 #include "DebugLog.h"
 
 #include <Arduino.h>
@@ -14,15 +15,22 @@
 #include <EEPROM.h>
 
 #include "DebugLog.h"
+#include "ESP32DebugData.h"
+#include "ESP32DebugDataWeb.h"
 
 #include "alpaca_api/Alpaca_Errors.h"
 #include "alpaca_api/Alpaca_Management.h"
 #include "alpaca_api/Alpaca_Discovery.h"
 #include "WiFi_Config.h"
-// #include "Alpaca_Device_Focuser.h"
-#include "implementation/ArduinoFocuser.h"
 
-#define HOSTNAME "Arduino-Alpaca-Focuser"
+// Number of decimal digits to round switch values returned via the Alpaca API.
+// Adjust as needed — applies to GetSwitchValue, GetMinSwitchValue,
+// GetMaxSwitchValue, and GetSwitchStep.
+const int SWITCH_VALUE_DECIMAL_DIGITS = 1;
+
+#include "implementation/ArduinoSwitch.h"
+
+#define HOSTNAME "Arduino-Alpaca-Switch"
 
 const char *ssid;
 const char *password;
@@ -34,14 +42,21 @@ AlpacaManagement *management = new AlpacaManagement();
 AlpacaDiscovery *discovery = nullptr; // Will be initialized after WiFi connection
 WiFiConfig wifiConfig; // WiFi configuration manager
 
-ArduinoFocuser *focuser = nullptr;
+ESP32DebugDataWeb *debugDataWeb = nullptr;
+
+ArduinoSwitch *switchDevice = nullptr;
 
 
 void setup()
 {
+  
+  AddDebugData(INFO_MSG, 0);
+
   LOG_INFO("Start Setup");
+  pinMode(ledPin, OUTPUT);
+  LOG_INFO("Pin mode set for LED pin %d", ledPin);
   Serial.begin(115200);
-  EEPROM.begin(512);
+  EEPROM.begin(2048);
   
   // Load WiFi credentials from EEPROM (if available)
   String wifiSSID;
@@ -71,6 +86,7 @@ void setup()
 }
   else {
     LOG_WARN("No valid WiFi credentials found in EEPROM. Please connect to the device's Access Point and configure WiFi settings.");
+    AddDebugData(WARN_NO_WIFI_CREDENTIALS, 0);
     wifiSSID = ""; // Empty SSID will trigger AP mode
   }
   // Check if connection was successful
@@ -79,11 +95,12 @@ void setup()
     LOG_INFO("Connected to %s", wifiSSID.c_str());
     LOG_INFO("IP address: %s", WiFi.localIP().toString().c_str());
     LOG_INFO("Hostname: %s.local", hostname);
+
   } else {
     // Connection failed - start AP mode
     LOG_WARN("Failed to connect to WiFi network: %s", wifiSSID.c_str());
     LOG_INFO("Starting Access Point mode...");
-    
+    AddDebugData(WARN_WIFI_FAILED_TO_CONNECT, 0);
     WiFi.mode(WIFI_AP);
     
     // Create AP name from hostname
@@ -105,21 +122,23 @@ void setup()
 
   try
   {
+    
+    LOG_INFO("Start Debug Web->registerDebugDataHandler(server);");
+    debugDataWeb = new ESP32DebugDataWeb();
+    debugDataWeb->registerWebHandlers(server);    
+    LOG_INFO("Done Debug Web->registerDebugDataHandler(server);");
 
     LOG_INFO("Start management->registerManagementHandlers(server);");
     management->registerManagementHandlers(server);
     LOG_INFO("Done management->registerManagementHandlers(server);");
 
-    // focuser = new AlpacaDeviceFocuser("My Focuser", 0,"This is a test focuser device", server);
-
-   
-    LOG_INFO("Start focuser = new ArduinoFocuser(...);");
-    focuser = new ArduinoFocuser(HOSTNAME, 0, "Arduino Alpaca Focuser based on ESP8266 using a DS18B20 temperature sensor and ULN2003 stepper driver", server, 10000, 10);
-    LOG_INFO("Done focuser = new ArduinoFocuser(...);");
+    LOG_INFO("Start switchDevice = new ArduinoSwitch(...);");
+    switchDevice = new ArduinoSwitch(HOSTNAME, 0, "Arduino Alpaca Switch based on ESP8266", server, 11);
+    LOG_INFO("Done switchDevice = new ArduinoSwitch(...);");
 
 
     LOG_INFO("Start management->registerDevice(...);");
-    management->registerDevice(server, focuser->GetDeviceName(), focuser->GetDeviceType(), focuser->GetDeviceNumber(), focuser);
+    management->registerDevice(server, switchDevice->GetDeviceName(), switchDevice->GetDeviceType(), switchDevice->GetDeviceNumber(), switchDevice);
     LOG_INFO("Done management->registerDevice(...);");
   }
   catch (const std::exception &e)
@@ -132,7 +151,6 @@ void setup()
     LOG_INFO("Start server.begin();");
     server.begin();
     LOG_INFO("Done server.begin();");
-
     LOG_INFO("HTTP server started");
   }
   catch (const std::exception &e)
@@ -163,8 +181,11 @@ void setup()
 
 void loop(void)
 {
- focuser->update(); // Update focuser state (handles movement and temperature compensation)
- 
+  if (switchDevice != nullptr)
+  {
+    switchDevice->update();
+  }
+
   // Handle Alpaca Discovery requests
   if (discovery != nullptr)
   {
