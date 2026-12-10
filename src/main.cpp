@@ -46,6 +46,8 @@ ESP32DebugDataWeb *debugDataWeb = nullptr;
 
 ArduinoSwitch *switchDevice = nullptr;
 
+const int ledPin = 2; // GPIO2 is the built-in LED on most ESP8266 boards
+
 
 void setup()
 {
