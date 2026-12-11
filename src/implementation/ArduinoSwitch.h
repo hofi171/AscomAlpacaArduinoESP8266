@@ -1634,112 +1634,109 @@ public:
     enforceReservedSwitchRoles();
     int i = getDewHeaterSwitchIndexFromSlot(slot);
     int tempSwitchIdx = getDewHeaterTempSwitchIndexFromSlot(slot);
-    String setupUrl = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/setup";
-    String slotUrl  = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/dewheater/" + String(slot);
 
     if (!isValidSwitchId(i)) {
       request->send(400, "text/plain", "Invalid dew heater slot");
       return;
     }
     if (ESP.getFreeHeap() < 5000) {
-      request->send(200, "text/html",
-        "<html><body><h2>Dew Heater " + String(slot) + " Setup</h2>"
-        "<p>Low memory. <a href='" + slotUrl + "'>Reload</a></p></body></html>");
+      static const char lowMemoryPage[] PROGMEM =
+        "<!DOCTYPE html><html><body><h2>Setup temporarily unavailable</h2>"
+        "<p>Device memory is low. Please retry in a few seconds.</p></body></html>";
+      request->send_P(503, "text/html", lowMemoryPage);
       return;
     }
 
-    AsyncResponseStream *response = request->beginResponseStream("text/html");
-    if (response == nullptr) { request->send(500, "text/plain", "Failed to create response"); return; }
+    static const char setupPage[] PROGMEM = R"dhPage(
+<!DOCTYPE html><html><head><meta charset='UTF-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1.0'>
+<title>Dew Heater %SLOT% Setup</title>
+<style>body{font-family:Arial,sans-serif;margin:20px;} .card{border:1px solid #ddd;padding:12px;margin-bottom:14px;} label{display:block;margin:6px 0 2px;} input,select{width:100%%;padding:6px;box-sizing:border-box;} .help{font-size:.85em;color:#666;}</style>
+</head><body>
+<h1>Dew Heater %SLOT% Setup</h1>
+<p><a href='%SETUP_URL%?bank=2'>Back to Dew Heater Overview</a> &nbsp; <a href='%SETUP_URL%'>Main Setup</a></p>
+<div class='card'>
+<p class='help'>Switch %SWITCH% = heater control &nbsp;|&nbsp; Switch %TEMP_SWITCH% = heater temperature</p>
+<form method='POST' action='%SLOT_URL%'>
+<label>Name</label><input type='text' name='dh_name' maxlength='15' value='%NAME%'>
+<label>Description</label><input type='text' name='dh_desc' maxlength='20' value='%DESCRIPTION%'>
+<label>Mode</label><select name='dh_mode'>
+<option value='automatic' %AUTO_SELECTED%>Automatic</option><option value='manual' %MANUAL_SELECTED%>Manual</option></select>
+<label>Target Temp Offset over Dew Point (&deg;C)</label><input type='number' step='0.1' name='dh_offset' value='%TARGET_OFFSET%'>
+<label>Target Temp Manual (&deg;C)</label><input type='number' step='0.1' name='dh_manual' value='%TARGET_MANUAL%'>
+<label>Output Pin</label><input type='number' min='-1' max='16' name='dh_out' value='%OUTPUT_PIN%'>
+<label>DHT22/AM2302 Sensor Pin</label><input type='number' min='-1' max='16' name='dh_dht' value='%DHT_PIN%'>
+<label>Heater Temperature Sensor Type</label><select name='dh_htsens'>
+<option value='ds18b20' %DS18B20_SELECTED%>DS18B20</option><option value='ntc' %NTC_SELECTED%>NTC Thermistor</option></select>
+<label>Heater Temperature Sensor Pin (17 = A0/NTC)</label><input type='number' min='-1' max='17' name='dh_ds' value='%HEATER_PIN%'>
+<label>Heater Temperature Offset (&deg;C)</label><input type='number' step='0.1' name='dh_dsoffset' value='%HEATER_OFFSET%'>
+<label>NTC Fixed Resistor to GND (Ohm)</label><input type='number' step='1' min='1' name='dh_ntc_series' value='%NTC_SERIES%'>
+<label>NTC Nominal Resistance R0 (Ohm)</label><input type='number' step='1' min='1' name='dh_ntc_r0' value='%NTC_R0%'>
+<label>NTC Nominal Temperature T0 (&deg;C)</label><input type='number' step='0.1' name='dh_ntc_t0' value='%NTC_T0%'>
+<label>NTC Beta</label><input type='number' step='1' min='1' name='dh_ntc_beta' value='%NTC_BETA%'>
+<div class='help'>Wiring: VCC -&gt; fixed resistor -&gt; A0 -&gt; NTC -&gt; GND. Use pin 17 for A0. Defaults: fixed=10000, R0=10000, T0=25, Beta=3950.</div>
+<label>Safety Min Heater Temp (&deg;C) &mdash; shuts off below this</label><input type='number' step='0.5' name='dh_safety_min' value='%SAFETY_MIN%'>
+<label>Safety Max Heater Temp (&deg;C) &mdash; shuts off above this</label><input type='number' step='0.5' name='dh_safety_max' value='%SAFETY_MAX%'>
+<div class='help'>If the heater temperature sensor reads outside [min..max], the heater is automatically disabled. Default: 0 to 50 &deg;C.</div>
+<label>Current Heater Temperature</label><input type='text' value='%CURRENT_HEATER_TEMP%' readonly>
+<label>Current Dew Point</label><input type='text' value='%CURRENT_DEW_POINT%' readonly>
+<p><input type='submit' value='Save Dew Heater %SLOT%'></p>
+</form></div>
+<p><a href='%SETUP_URL%?bank=2'>Back to Dew Heater Overview</a></p>
+</body></html>
+)dhPage";
 
-    response->print("<!DOCTYPE html><html><head>");
-    response->print("<meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1.0'>");
-    response->print("<title>Dew Heater "); response->print(slot); response->print(" Setup</title>");
-    response->print("<style>body{font-family:Arial,sans-serif;margin:20px;} .card{border:1px solid #ddd;padding:12px;margin-bottom:14px;} label{display:block;margin:6px 0 2px;} input,select{width:100%;padding:6px;box-sizing:border-box;} .help{font-size:.85em;color:#666;}</style></head><body>");
-    response->print("<h1>Dew Heater "); response->print(slot); response->print(" Setup</h1>");
-    response->print("<p><a href='"); response->print(setupUrl); response->print("?bank=2'>Back to Dew Heater Overview</a> &nbsp; <a href='"); response->print(setupUrl); response->print("'>Main Setup</a></p>");
-
-    response->print("<div class='card'>");
-    response->print("<p class='help'>Switch "); response->print(i);
-    response->print(" = heater control &nbsp;|&nbsp; Switch "); response->print(tempSwitchIdx);
-    response->print(" = heater temperature</p>");
-    response->print("<form method='POST' action='"); response->print(slotUrl); response->print("'>");
-
-    response->print("<label>Name</label><input type='text' name='dh_name' maxlength='15' value='");
-    response->print(switches[i].name.c_str()); response->print("'>");
-
-    response->print("<label>Description</label><input type='text' name='dh_desc' maxlength='20' value='");
-    response->print(switches[i].description.c_str()); response->print("'>");
-
-    response->print("<label>Mode</label><select name='dh_mode'>");
-    response->print(switches[i].dewHeaterMode == DewHeaterMode::Automatic
-      ? "<option value='automatic' selected>Automatic</option><option value='manual'>Manual</option>"
-      : "<option value='automatic'>Automatic</option><option value='manual' selected>Manual</option>");
-    response->print("</select>");
-
-    { char fb[16];
-      response->print("<label>Target Temp Offset over Dew Point (&deg;C)</label><input type='number' step='0.1' name='dh_offset' value='");
-      dtostrf(switches[i].dewTargetOffsetC, 4, 2, fb); response->print(fb); response->print("'>");
-
-      response->print("<label>Target Temp Manual (&deg;C)</label><input type='number' step='0.1' name='dh_manual' value='");
-      dtostrf(switches[i].dewTargetManualC, 4, 2, fb); response->print(fb); response->print("'>");
-    }
-
-    response->print("<label>Output Pin</label><input type='number' min='-1' max='16' name='dh_out' value='");
-    response->print(switches[i].outputPin); response->print("'>");
-
-    response->print("<label>DHT22/AM2302 Sensor Pin</label><input type='number' min='-1' max='16' name='dh_dht' value='");
-    response->print(switches[i].tempInputPin); response->print("'>");
-
-    response->print("<label>Heater Temperature Sensor Type</label><select name='dh_htsens'>");
-    response->print(switches[i].heaterTempSensorType == DewHeaterTempSensorType::DS18B20
-      ? "<option value='ds18b20' selected>DS18B20</option><option value='ntc'>NTC Thermistor</option>"
-      : "<option value='ds18b20'>DS18B20</option><option value='ntc' selected>NTC Thermistor</option>");
-    response->print("</select>");
-
-    response->print("<label>Heater Temperature Sensor Pin (17 = A0/NTC)</label><input type='number' min='-1' max='17' name='dh_ds' value='");
-    response->print(switches[i].heaterTempPin); response->print("'>");
-
-    { char fb[16];
-      response->print("<label>Heater Temperature Offset (&deg;C)</label><input type='number' step='0.1' name='dh_dsoffset' value='");
-      dtostrf(switches[i].heaterTempOffsetC, 4, 2, fb); response->print(fb); response->print("'>");
-
-      response->print("<label>NTC Fixed Resistor to GND (Ohm)</label><input type='number' step='1' min='1' name='dh_ntc_series' value='");
-      dtostrf(switches[i].ntcSeriesResistorOhm, 6, 1, fb); response->print(fb); response->print("'>");
-
-      response->print("<label>NTC Nominal Resistance R0 (Ohm)</label><input type='number' step='1' min='1' name='dh_ntc_r0' value='");
-      dtostrf(switches[i].ntcNominalResistanceOhm, 6, 1, fb); response->print(fb); response->print("'>");
-
-      response->print("<label>NTC Nominal Temperature T0 (&deg;C)</label><input type='number' step='0.1' name='dh_ntc_t0' value='");
-      dtostrf(switches[i].ntcNominalTemperatureC, 4, 1, fb); response->print(fb); response->print("'>");
-
-      response->print("<label>NTC Beta</label><input type='number' step='1' min='1' name='dh_ntc_beta' value='");
-      dtostrf(switches[i].ntcBeta, 6, 1, fb); response->print(fb);
-    }
-    response->print("'><div class='help'>Wiring: VCC -&gt; fixed resistor -&gt; A0 -&gt; NTC -&gt; GND. Use pin 17 for A0. Defaults: fixed=10000, R0=10000, T0=25, Beta=3950.</div>");
-
-    { char fb[16];
-      response->print("<label>Safety Min Heater Temp (&deg;C) &mdash; shuts off below this</label><input type='number' step='0.5' name='dh_safety_min' value='");
-      dtostrf(switches[i].safetyMinTempC, 4, 1, fb); response->print(fb); response->print("'>");
-      response->print("<label>Safety Max Heater Temp (&deg;C) &mdash; shuts off above this</label><input type='number' step='0.5' name='dh_safety_max' value='");
-      dtostrf(switches[i].safetyMaxTempC, 4, 1, fb); response->print(fb); response->print("'>");
-      response->print("<div class='help'>If the heater temperature sensor reads outside [min..max], the heater is automatically disabled. Default: 0 to 50 &deg;C.</div>");
-    }
-
-    if (dewHeaters[i] != nullptr) {
-      char fb[16];
-      response->print("<label>Current Heater Temperature</label><input type='text' value='");
-      if (dewHeaters[i]->isHeaterTemperatureValid()) { dtostrf(dewHeaters[i]->getHeaterTemperatureC(), 4, 2, fb); response->print(fb); } else { response->print("n/a"); }
-      response->print("' readonly>");
-      response->print("<label>Current Dew Point</label><input type='text' value='");
-      if (dewHeaters[i]->isSensorValid()) { dtostrf(dewHeaters[i]->getDewPointC(), 4, 2, fb); response->print(fb); } else { response->print("n/a"); }
-      response->print("' readonly>");
-    }
-
-    response->print("<p><input type='submit' value='Save Dew Heater "); response->print(slot); response->print("'></p>");
-    response->print("</form></div>");
-    response->print("<p><a href='"); response->print(setupUrl); response->print("?bank=2'>Back to Dew Heater Overview</a></p>");
-    response->print("</body></html>");
-    request->send(response);
+    request->send_P(200, "text/html", setupPage,
+      [this, slot, i, tempSwitchIdx](const String &token) -> String {
+        if (token == "SLOT") return String(slot);
+        if (token == "SETUP_URL") {
+          return "/setup/v1/switch/" + String(GetDeviceNumber()) + "/setup";
+        }
+        if (token == "SLOT_URL") {
+          return "/setup/v1/switch/" + String(GetDeviceNumber()) + "/dewheater/" + String(slot);
+        }
+        if (token == "SWITCH") return String(i);
+        if (token == "TEMP_SWITCH") return String(tempSwitchIdx);
+        if (token == "NAME") return escapeHtml(String(switches[i].name.c_str()));
+        if (token == "DESCRIPTION") return escapeHtml(String(switches[i].description.c_str()));
+        if (token == "AUTO_SELECTED") {
+          return switches[i].dewHeaterMode == DewHeaterMode::Automatic ? "selected" : "";
+        }
+        if (token == "MANUAL_SELECTED") {
+          return switches[i].dewHeaterMode == DewHeaterMode::Manual ? "selected" : "";
+        }
+        if (token == "TARGET_OFFSET") return String(switches[i].dewTargetOffsetC, 2);
+        if (token == "TARGET_MANUAL") return String(switches[i].dewTargetManualC, 2);
+        if (token == "OUTPUT_PIN") return String(switches[i].outputPin);
+        if (token == "DHT_PIN") return String(switches[i].tempInputPin);
+        if (token == "DS18B20_SELECTED") {
+          return switches[i].heaterTempSensorType == DewHeaterTempSensorType::DS18B20 ? "selected" : "";
+        }
+        if (token == "NTC_SELECTED") {
+          return switches[i].heaterTempSensorType == DewHeaterTempSensorType::NTCThermistor ? "selected" : "";
+        }
+        if (token == "HEATER_PIN") return String(switches[i].heaterTempPin);
+        if (token == "HEATER_OFFSET") return String(switches[i].heaterTempOffsetC, 2);
+        if (token == "NTC_SERIES") return String(switches[i].ntcSeriesResistorOhm, 1);
+        if (token == "NTC_R0") return String(switches[i].ntcNominalResistanceOhm, 1);
+        if (token == "NTC_T0") return String(switches[i].ntcNominalTemperatureC, 1);
+        if (token == "NTC_BETA") return String(switches[i].ntcBeta, 1);
+        if (token == "SAFETY_MIN") return String(switches[i].safetyMinTempC, 1);
+        if (token == "SAFETY_MAX") return String(switches[i].safetyMaxTempC, 1);
+        if (token == "CURRENT_HEATER_TEMP") {
+          if (dewHeaters[i] != nullptr && dewHeaters[i]->isHeaterTemperatureValid()) {
+            return String(dewHeaters[i]->getHeaterTemperatureC(), 2);
+          }
+          return "n/a";
+        }
+        if (token == "CURRENT_DEW_POINT") {
+          if (dewHeaters[i] != nullptr && dewHeaters[i]->isSensorValid()) {
+            return String(dewHeaters[i]->getDewPointC(), 2);
+          }
+          return "n/a";
+        }
+        return String();
+      });
   }
 
     /** Dedicated GET handler for dew heater debug */
