@@ -18,9 +18,19 @@ public:
 
 void handleDebugData(AsyncWebServerRequest *request)
 {
-    request->beginResponseStream("text/html");
+    if (ESP.getFreeHeap() < 8000) {
+        static const char lowMemoryPage[] PROGMEM =
+            "<html><body><h2>Debug page temporarily unavailable</h2>"
+            "<p>Device memory is low. Please retry in a few seconds.</p></body></html>";
+        request->send_P(503, "text/html", lowMemoryPage);
+        return;
+    }
 
-    AsyncResponseStream *response = request->beginResponseStream("text/html");
+    AsyncResponseStream *response = request->beginResponseStream("text/html", 256);
+    if (response == nullptr) {
+        request->send(503, "text/plain", "Insufficient memory to create debug response");
+        return;
+    }
     response->print("<html><head><title>Debug Data</title></head><body>");
     response->print("<h1>Debug Data</h1>");
 
