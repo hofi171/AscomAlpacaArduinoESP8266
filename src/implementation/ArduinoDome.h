@@ -5,6 +5,7 @@
 #include "WiFi_Config.h"
 #include <EEPROM.h>
 #include <ESP8266WiFi.h>
+#include <utility>
 
 extern WiFiConfig wifiConfig;
 
@@ -115,6 +116,88 @@ private:
       default: return "Unknown";
     }
   }
+
+  class HtmlStringResponse : public AsyncWebServerResponse {
+    String content;
+    String assembledHeaders;
+    size_t writtenHeadersLength;
+
+    size_t writeSendBuffers(AsyncWebServerRequest *request, size_t len) {
+      _ackedLength += len;
+      size_t payloadLength = 0;
+
+      if (_state == RESPONSE_HEADERS) {
+        size_t written = request->client()->add(assembledHeaders.c_str() + writtenHeadersLength,
+                                                assembledHeaders.length() - writtenHeadersLength);
+        _writtenLength += written;
+        writtenHeadersLength += written;
+        if (writtenHeadersLength < assembledHeaders.length()) {
+          if (!request->client()->send()) {
+            request->client()->close();
+            return 0;
+          }
+          return written;
+        }
+
+        _state = RESPONSE_CONTENT;
+        payloadLength += written;
+        assembledHeaders = String();
+      }
+
+      if (_state == RESPONSE_CONTENT) {
+        size_t written = request->client()->write(content.c_str() + _sentLength, content.length() - _sentLength);
+        _writtenLength += written;
+        _sentLength += written;
+        payloadLength += written;
+        if (_sentLength >= content.length()) _state = RESPONSE_END;
+      }
+
+      if (_state == RESPONSE_WAIT_ACK) _state = RESPONSE_END;
+      return payloadLength;
+    }
+
+  public:
+    HtmlStringResponse(String &&html)
+        : content(std::move(html)), writtenHeadersLength(0) {
+      _code = 200;
+      _contentType = "text/html";
+      _contentLength = content.length();
+      _sendContentLength = true;
+      _chunked = false;
+      addHeader("Connection", "close", false);
+    }
+
+    bool _sourceValid() const override {
+      return true;
+    }
+
+    void _respond(AsyncWebServerRequest *request) override {
+      _state = RESPONSE_HEADERS;
+      _assembleHead(assembledHeaders, request->version());
+      writeSendBuffers(request, 0);
+    }
+
+    size_t _ack(AsyncWebServerRequest *request, size_t len, uint32_t) override {
+      return writeSendBuffers(request, len);
+    }
+  };
+
+  class HtmlResponseWriter {
+    String *content;
+
+  public:
+    explicit HtmlResponseWriter(String *html) : content(html) {}
+
+    HtmlResponseWriter& operator+=(const char *text) {
+      *content += text;
+      return *this;
+    }
+
+    HtmlResponseWriter& operator+=(const String &text) {
+      *content += text;
+      return *this;
+    }
+  };
 
   void saveShutterStateToEEPROM() {
     if (shutterStatus != SHUTTER_OPEN && shutterStatus != SHUTTER_CLOSED) return;
@@ -1185,12 +1268,26 @@ public:
       return;
     }
 
-    // --- GET --- Use String concatenation instead of AsyncResponseStream to avoid heap fragmentation
+    // --- GET --- Build the page once and transfer its String into the response.
     String page = "";
     if (request->hasParam("page")) page = request->getParam("page")->value();
 
-    // Build entire HTML as String - simple and safe on ESP8266
-    String html = "<!DOCTYPE html><html><head>";
+    static const size_t MINIMUM_SETUP_RESPONSE_HEAP = 4608;
+    uint32_t freeHeap = ESP.getFreeHeap();
+    if (freeHeap < MINIMUM_SETUP_RESPONSE_HEAP) {
+      LOG_WARN("Insufficient heap to create dome setup response: " + String(freeHeap) + " bytes free");
+      request->send(503, "text/plain", "Insufficient memory to create setup response");
+      return;
+    }
+
+    String htmlContent;
+    if (!htmlContent.reserve(3584)) {
+      LOG_WARN("Insufficient contiguous heap to render dome setup page");
+      request->send(503, "text/plain", "Insufficient memory to render setup page");
+      return;
+    }
+    HtmlResponseWriter html(&htmlContent);
+    html += "<!DOCTYPE html><html><head>";
     html += "<meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'>";
     html += "<style>";
     html += "body{font-family:Arial,sans-serif;margin:20px;background-color:#f0f0f0;}";
@@ -1329,7 +1426,7 @@ public:
     html += "<a href='/management/v1/description' style='color:#0066cc;text-decoration:none;'>Back to API</a>";
     html += "</p></div></body></html>";
 
-    request->send(200, "text/html", html);
+    request->send(new HtmlStringResponse(std::move(htmlContent)));
   }
   
   /**
