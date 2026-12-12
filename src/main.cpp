@@ -28,9 +28,13 @@
 // GetMaxSwitchValue, and GetSwitchStep.
 const int SWITCH_VALUE_DECIMAL_DIGITS = 1;
 
+#include "implementation/ArduinoFocuser.h"
 #include "implementation/ArduinoSwitch.h"
+#include "implementation/ArduinoDome.h"
+#include "implementation/ArduinoSafetyMonitor.h"
+#include "implementation/ArduinoCoverCalibrator.h"
 
-#define HOSTNAME "Arduino-Alpaca-Switch"
+#define HOSTNAME "Arduino-Alpaca-Focuser" // Change this to your desired hostname
 
 const char *ssid;
 const char *password;
@@ -44,10 +48,20 @@ WiFiConfig wifiConfig; // WiFi configuration manager
 
 ESP32DebugDataWeb *debugDataWeb = nullptr;
 
+ArduinoFocuser *focuser = nullptr;
 ArduinoSwitch *switchDevice = nullptr;
+ArduinoDome *dome = nullptr;
+ArduinoSafetyMonitor *safetyMonitor = nullptr;
+ArduinoCoverCalibrator *coverCalibrator = nullptr;
 
 const int ledPin = 2; // GPIO2 is the built-in LED on most ESP8266 boards
 
+// define here the devicetype
+#define IS_ALPACA_FOCUSER_DEVICE
+//#define IS_ALPACA_SWITCH_DEVICE
+//#define IS_ALPACA_DOME_DEVICE
+//#define IS_ALPACA_SAFETY_MONITOR_DEVICE
+//#define IS_ALPACA_COVER_CALIBRATOR_DEVICE
 
 void setup()
 {
@@ -134,14 +148,64 @@ void setup()
     management->registerManagementHandlers(server);
     LOG_INFO("Done management->registerManagementHandlers(server);");
 
+    // ### DEVICE TYPE ARDUINO FOCUSER DEVICE ###
+    #ifdef IS_ALPACA_FOCUSER_DEVICE
+    LOG_INFO("Start focuser = new ArduinoFocuser(...);");
+    focuser = new ArduinoFocuser(HOSTNAME, 0, "Arduino Alpaca Focuser based on ESP8266", server);
+    LOG_INFO("Done focuser = new ArduinoFocuser(...);");
+
+    LOG_INFO("Start management->registerDevice(...);");
+    management->registerDevice(server, focuser->GetDeviceName(), focuser->GetDeviceType(), focuser->GetDeviceNumber(), focuser);
+    LOG_INFO("Done management->registerDevice(...);");
+    #endif
+
+    // ### DEVICE TYPE ARDUINO SWITCH DEVICE ###
+    #ifdef IS_ALPACA_SWITCH_DEVICE
     LOG_INFO("Start switchDevice = new ArduinoSwitch(...);");
     switchDevice = new ArduinoSwitch(HOSTNAME, 0, "Arduino Alpaca Switch based on ESP8266", server, 11);
     LOG_INFO("Done switchDevice = new ArduinoSwitch(...);");
-
-
+    
     LOG_INFO("Start management->registerDevice(...);");
     management->registerDevice(server, switchDevice->GetDeviceName(), switchDevice->GetDeviceType(), switchDevice->GetDeviceNumber(), switchDevice);
     LOG_INFO("Done management->registerDevice(...);");
+    #endif
+
+    // ### DEVICE TYPE ARDUINO DOME DEVICE ###
+    #ifdef IS_ALPACA_DOME_DEVICE
+    LOG_INFO("Start dome = new ArduinoDome(...);");
+    // pin 5= shutter open drive, pin 4= shutter close drive, pin 3= shutter open sensor, pin 2= shutter close sensor
+    //dome = new ArduinoDome(HOSTNAME, 0, "Arduino Alpaca Dome based on ESP8266", server, true, false, -1, -1, -1, 5, 4, 3, 2, -1); 
+    LOG_INFO("Done dome = new ArduinoDome(...);");
+
+    LOG_INFO("Start management->registerDevice(...) dome;");
+    //management->registerDevice(server, dome->GetDeviceName(), dome->GetDeviceType(), dome->GetDeviceNumber(), dome);
+    LOG_INFO("Done management->registerDevice(...) dome;");
+    #endif
+
+    // ### DEVICE TYPE ARDUINO Safety Monitor DEVICE ###
+    #ifdef IS_ALPACA_SAFETY_MONITOR_DEVICE
+    LOG_INFO("Start safetyMonitor = new ArduinoSafetyMonitor(...);");
+   // safetyMonitor = new ArduinoSafetyMonitor(HOSTNAME, 0, "Arduino Alpaca Safety Monitor based on ESP8266", server, -1, dome); // Pass dome pointer to safety monitor
+    LOG_INFO("Done safetyMonitor = new ArduinoSafetyMonitor(...);");
+
+    LOG_INFO("Start management->registerDevice(...) safetyMonitor;");
+   // management->registerDevice(server, safetyMonitor->GetDeviceName(), safetyMonitor->GetDeviceType(), safetyMonitor->GetDeviceNumber(), safetyMonitor);
+    LOG_INFO("Done management->registerDevice(...) safetyMonitor;");
+    #endif
+
+    // ### DEVICE TYPE ARDUINO Cover Calibrator DEVICE ###
+    #ifdef IS_ALPACA_COVER_CALIBRATOR_DEVICE
+    LOG_INFO("Start coverCalibrator = new ArduinoCoverCalibrator(...);");
+    // Default initialization: relay on pin 12, servo on pin 13 (cover control), no sensors
+    // Use defaults for relay_pin=-1, cover_open_pin=-1, cover_close_pin=-1, relay_inverted=false, use_servo=false
+    coverCalibrator = new ArduinoCoverCalibrator(HOSTNAME, 0, "Arduino Alpaca Cover Calibrator based on ESP8266", server);
+    LOG_INFO("Done coverCalibrator = new ArduinoCoverCalibrator(...);");
+
+    LOG_INFO("Start management->registerDevice(...) coverCalibrator;");
+    management->registerDevice(server, coverCalibrator->GetDeviceName(), coverCalibrator->GetDeviceType(), coverCalibrator->GetDeviceNumber(), coverCalibrator);
+    LOG_INFO("Done management->registerDevice(...) coverCalibrator;");
+    #endif
+  
   }
   catch (const std::exception &e)
   {
@@ -183,10 +247,36 @@ void setup()
 
 void loop(void)
 {
+  // ### DEVICE TYPE ARDUINO FOCUSER DEVICE ###
+  #ifdef IS_ALPACA_FOCUSER_DEVICE
+  if (focuser != nullptr)
+  {
+    focuser->update();
+  }
+  #endif
+
+  // ### DEVICE TYPE ARDUINO SWITCH DEVICE ###
+  #ifdef IS_ALPACA_SWITCH_DEVICE
   if (switchDevice != nullptr)
   {
     switchDevice->update();
   }
+  #endif
+
+  // ### DEVICE TYPE ARDUINO DOME DEVICE ###
+  #ifdef IS_ALPACA_DOME_DEVICE  
+  if (dome != nullptr)
+  {
+  dome->update(); // Update dome state (handles movement and shutter control)
+  }
+  #endif
+
+  // ### DEVICE TYPE ARDUINO Cover Calibrator DEVICE ###
+  #ifdef IS_ALPACA_COVER_CALIBRATOR_DEVICE
+    if (coverCalibrator != nullptr){
+  coverCalibrator->update(); // Update cover calibrator state (handles cover and relay control)
+  }
+  #endif
 
   // Handle Alpaca Discovery requests
   if (discovery != nullptr)
