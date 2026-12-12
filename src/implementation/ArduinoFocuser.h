@@ -9,6 +9,7 @@
 #include <DallasTemperature.h>
 #include <EEPROM.h>
 #include "WiFi_Config.h"
+#include "ESP32DebugData.h"
 
 // Forward declaration for accessing global WiFiConfig
 extern WiFiConfig wifiConfig;
@@ -372,6 +373,7 @@ public:
   void Move(int position) override {
     // Validate position
     if (position < 0 || position > maxStep) {
+      AddDebugData(ERROR_FOCUSER_INVALID_POSITION, position);
       LOG_ERROR("Invalid position requested: " + String(position) + " (valid range: 0 - " + String(maxStep) + ")");
       return;
     }
@@ -527,11 +529,13 @@ public:
   bool SetTemperaturePin(int pin) {
     if (pin < 0 || pin > 16) {
       LOG_WARN("Invalid temperature sensor pin requested: GPIO " + String(pin));
+      AddDebugData(WARN_FOCUSER_TEMERATURE_SENSOR_INVALID, pin);
       return false;
     }
 
     if (IsStepperDrivePin(pin)) {
       LOG_WARN("Temperature sensor pin conflicts with stepper drive pin: GPIO " + String(pin));
+      AddDebugData(WARN_FOCUSER_TEMERATURE_SENSOR_CONFLICT, pin);
       return false;
     }
 
