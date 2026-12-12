@@ -65,6 +65,7 @@ private:
   int shutterOpenSensorPin;
   int shutterCloseSensorPin;
   int homeSensorPin;
+  int mountParkedSensorPin;
   int shutterPowerOnPin;       // -1 = disabled; if set, direction pin controls open/close
   int shutterDirectionPin;     // direction pin used when shutterPowerOnPin >= 0
   bool shutterOpenDriveLowActive;   // true = LOW is the active/driving level
@@ -74,6 +75,7 @@ private:
   bool shutterOpenSensorLowActive;  // true = LOW means shutter is open
   bool shutterCloseSensorLowActive; // true = LOW means shutter is closed
   bool homeSensorLowActive;         // true = LOW means at home position
+  bool mountParkedSensorLowActive;  // true = LOW means mount is parked
 
   // Error state tracking
   bool shutterErrorLogged;          // Flag to log error state only once
@@ -98,6 +100,7 @@ private:
   static const int EEPROM_DOME_SHUTTER_DIR_PIN_ADDR = 282;
   static const int EEPROM_DOME_SHUTTER_POLARITY_ADDR = 286; // packed nibble: bits 0-3 = openDrive/closeDrive/powerOn/direction low-active
   static const int EEPROM_DOME_SHUTTER_STATE_ADDR = 290;
+  static const int EEPROM_DOME_MOUNT_PARKED_SENSOR_PIN_ADDR = 294;
   static const uint16_t EEPROM_DOME_VALID_MARKER = 0xD06F;
 
   static double normalizeAzimuth(double azimuth) {
@@ -259,6 +262,7 @@ private:
                                 int newShutterOpenSensorPin,
                                 int newShutterCloseSensorPin,
                                 int newHomeSensorPin,
+                                int newMountParkedSensorPin,
                                 int newShutterPowerOnPin,
                                 int newShutterDirectionPin) {
     if (!isValidPinOrDisabled(newAzimuthStepPin) ||
@@ -269,6 +273,7 @@ private:
         !isValidPinOrDisabled(newShutterOpenSensorPin) ||
         !isValidPinOrDisabled(newShutterCloseSensorPin) ||
         !isValidPinOrDisabled(newHomeSensorPin) ||
+        !isValidPinOrDisabled(newMountParkedSensorPin) ||
         !isValidPinOrDisabled(newShutterPowerOnPin) ||
         !isValidPinOrDisabled(newShutterDirectionPin)) {
       return false;
@@ -283,11 +288,12 @@ private:
       newShutterOpenSensorPin,
       newShutterCloseSensorPin,
       newHomeSensorPin,
+      newMountParkedSensorPin,
       newShutterPowerOnPin,
       newShutterDirectionPin
     };
 
-    return !hasDuplicateActivePins(pins, 10);
+    return !hasDuplicateActivePins(pins, 11);
   }
 
   void applyPinConfiguration() {
@@ -323,6 +329,9 @@ private:
     if (homeSensorPin >= 0) {
       pinMode(homeSensorPin, INPUT_PULLUP);
     }
+    if (mountParkedSensorPin >= 0) {
+      pinMode(mountParkedSensorPin, INPUT_PULLUP);
+    }
 
     if (shutterPowerOnPin >= 0) {
       pinMode(shutterPowerOnPin, OUTPUT);
@@ -355,13 +364,14 @@ private:
     EEPROM.put(EEPROM_DOME_SHUTTER_OPEN_SENSOR_PIN_ADDR, shutterOpenSensorPin);
     EEPROM.put(EEPROM_DOME_SHUTTER_CLOSE_SENSOR_PIN_ADDR, shutterCloseSensorPin);
     EEPROM.put(EEPROM_DOME_HOME_SENSOR_PIN_ADDR, homeSensorPin);
+    EEPROM.put(EEPROM_DOME_MOUNT_PARKED_SENSOR_PIN_ADDR, mountParkedSensorPin);
     EEPROM.put(EEPROM_DOME_SHUTTER_POWER_ON_PIN_ADDR, shutterPowerOnPin);
     EEPROM.put(EEPROM_DOME_SHUTTER_DIR_PIN_ADDR, shutterDirectionPin);
     EEPROM.write(EEPROM_DOME_SHUTTER_POLARITY_ADDR,
       (shutterOpenDriveLowActive ? 0x01 : 0) | (shutterCloseDriveLowActive ? 0x02 : 0) |
       (shutterPowerOnLowActive     ? 0x04 : 0) | (shutterDirectionLowActive   ? 0x08 : 0) |
       (shutterOpenSensorLowActive  ? 0x10 : 0) | (shutterCloseSensorLowActive ? 0x20 : 0) |
-      (homeSensorLowActive         ? 0x40 : 0));
+      (homeSensorLowActive         ? 0x40 : 0) | (mountParkedSensorLowActive ? 0x80 : 0));
     EEPROM.write(EEPROM_DOME_SETTINGS_VALID_ADDR, (EEPROM_DOME_VALID_MARKER >> 8) & 0xFF);
     EEPROM.write(EEPROM_DOME_SETTINGS_VALID_ADDR + 1, EEPROM_DOME_VALID_MARKER & 0xFF);
     EEPROM.commit();
@@ -391,6 +401,7 @@ private:
     int loadedShutterOpenSensorPin = shutterOpenSensorPin;
     int loadedShutterCloseSensorPin = shutterCloseSensorPin;
     int loadedHomeSensorPin = homeSensorPin;
+    int loadedMountParkedSensorPin = mountParkedSensorPin;
     int loadedShutterPowerOnPin = shutterPowerOnPin;
     int loadedShutterDirectionPin = shutterDirectionPin;
 
@@ -408,6 +419,7 @@ private:
     EEPROM.get(EEPROM_DOME_SHUTTER_OPEN_SENSOR_PIN_ADDR, loadedShutterOpenSensorPin);
     EEPROM.get(EEPROM_DOME_SHUTTER_CLOSE_SENSOR_PIN_ADDR, loadedShutterCloseSensorPin);
     EEPROM.get(EEPROM_DOME_HOME_SENSOR_PIN_ADDR, loadedHomeSensorPin);
+    EEPROM.get(EEPROM_DOME_MOUNT_PARKED_SENSOR_PIN_ADDR, loadedMountParkedSensorPin);
     EEPROM.get(EEPROM_DOME_SHUTTER_POWER_ON_PIN_ADDR, loadedShutterPowerOnPin);
     EEPROM.get(EEPROM_DOME_SHUTTER_DIR_PIN_ADDR, loadedShutterDirectionPin);
 
@@ -416,7 +428,7 @@ private:
       !validatePinConfiguration(loadedAzimuthStepPin, loadedAzimuthDirPin, loadedAzimuthEnablePin,
                     loadedShutterOpenDrivePin, loadedShutterCloseDrivePin,
                     loadedShutterOpenSensorPin, loadedShutterCloseSensorPin,
-                    loadedHomeSensorPin, loadedShutterPowerOnPin,
+                    loadedHomeSensorPin, loadedMountParkedSensorPin, loadedShutterPowerOnPin,
                     loadedShutterDirectionPin)) {
       LOG_WARN("Invalid dome settings in EEPROM, keeping defaults and rewriting");
       saveSettingsToEEPROM();
@@ -437,6 +449,7 @@ private:
     shutterOpenSensorPin = loadedShutterOpenSensorPin;
     shutterCloseSensorPin = loadedShutterCloseSensorPin;
     homeSensorPin = loadedHomeSensorPin;
+    mountParkedSensorPin = loadedMountParkedSensorPin;
     shutterPowerOnPin = loadedShutterPowerOnPin;
     shutterDirectionPin = loadedShutterDirectionPin;
     uint8_t polarity = EEPROM.read(EEPROM_DOME_SHUTTER_POLARITY_ADDR);
@@ -447,6 +460,7 @@ private:
     shutterOpenSensorLowActive  = (polarity & 0x10) != 0;
     shutterCloseSensorLowActive = (polarity & 0x20) != 0;
     homeSensorLowActive         = (polarity & 0x40) != 0;
+    mountParkedSensorLowActive  = (polarity & 0x80) != 0;
     updatePositionStatus();
     LOG_INFO("Loaded dome settings from EEPROM");
   }
@@ -459,12 +473,13 @@ private:
                            int newShutterOpenSensorPin,
                            int newShutterCloseSensorPin,
                            int newHomeSensorPin,
+                           int newMountParkedSensorPin,
                            int newShutterPowerOnPin,
                            int newShutterDirectionPin) {
     if (!validatePinConfiguration(newAzimuthStepPin, newAzimuthDirPin, newAzimuthEnablePin,
                                   newShutterOpenDrivePin, newShutterCloseDrivePin,
                                   newShutterOpenSensorPin, newShutterCloseSensorPin,
-                                  newHomeSensorPin, newShutterPowerOnPin,
+                                  newHomeSensorPin, newMountParkedSensorPin, newShutterPowerOnPin,
                                   newShutterDirectionPin)) {
       return false;
     }
@@ -477,6 +492,7 @@ private:
     shutterOpenSensorPin = newShutterOpenSensorPin;
     shutterCloseSensorPin = newShutterCloseSensorPin;
     homeSensorPin = newHomeSensorPin;
+    mountParkedSensorPin = newMountParkedSensorPin;
     shutterPowerOnPin = newShutterPowerOnPin;
     shutterDirectionPin = newShutterDirectionPin;
     // polarity flags are unchanged; update separately via setPolarity()
@@ -490,7 +506,7 @@ private:
   void setPolarity(bool newOpenDriveLowActive, bool newCloseDriveLowActive,
                    bool newPowerOnLowActive, bool newDirectionLowActive,
                    bool newOpenSensorLowActive, bool newCloseSensorLowActive,
-                   bool newHomeSensorLowActive) {
+                   bool newHomeSensorLowActive, bool newMountParkedSensorLowActive) {
     shutterOpenDriveLowActive  = newOpenDriveLowActive;
     shutterCloseDriveLowActive = newCloseDriveLowActive;
     shutterPowerOnLowActive    = newPowerOnLowActive;
@@ -498,6 +514,7 @@ private:
     shutterOpenSensorLowActive  = newOpenSensorLowActive;
     shutterCloseSensorLowActive = newCloseSensorLowActive;
     homeSensorLowActive         = newHomeSensorLowActive;
+    mountParkedSensorLowActive  = newMountParkedSensorLowActive;
     applyPinConfiguration();
     saveSettingsToEEPROM();
     LOG_INFO("Shutter output polarity updated");
@@ -588,53 +605,62 @@ private:
         switch (shutterStatus)
         {
         case SHUTTER_OPEN:
-          LOG_INFO("Shutter is OPEN, checking open sensor");
+          //LOG_INFO("Shutter is OPEN, checking open sensor");
           if (digitalRead(shutterOpenSensorPin) != (shutterOpenSensorLowActive ? LOW : HIGH)) {
             shutterStatus = SHUTTER_ERROR;
-            LOG_ERROR("Shutter OPEN sensor not active, error");
+            //LOG_ERROR("Shutter OPEN sensor not active, error");
           }
           break;
         case SHUTTER_OPENING:
-          LOG_INFO("Shutter is OPENING, checking open sensor");
+          //LOG_INFO("Shutter is OPENING, checking open sensor");
           if (digitalRead(shutterOpenSensorPin) == (shutterOpenSensorLowActive ? LOW : HIGH)) {
             shutterStatus = SHUTTER_OPEN;
-            LOG_INFO("Shutter is now OPEN (sensor)");
+            //LOG_INFO("Shutter is now OPEN (sensor)");
+
+            // check if Mount is Parked
+            if(isMountParkedSensorActive()) {
+              
             if (shutterPowerOnPin >= 0) {
-              LOG_INFO("Turning off shutter power");
+                //LOG_INFO("Turning off shutter power");
               digitalWrite(shutterPowerOnPin, shutterPowerOnLowActive ? HIGH : LOW);
             } else if (shutterOpenDrivePin >= 0) {
               digitalWrite(shutterOpenDrivePin, shutterOpenDriveLowActive ? HIGH : LOW);
+              } 
             }
           }
           break;
         case SHUTTER_CLOSING:
-        LOG_INFO("Shutter is CLOSING, checking close sensor");
+        //LOG_INFO("Shutter is CLOSING, checking close sensor");
           if (digitalRead(shutterCloseSensorPin) == (shutterCloseSensorLowActive ? LOW : HIGH)) {
             shutterStatus = SHUTTER_CLOSED;
-            LOG_INFO("Shutter is now CLOSED (sensor)");
+            //LOG_INFO("Shutter is now CLOSED (sensor)");
+
+                        // check if Mount is Parked
+            if(isMountParkedSensorActive()) {
             if (shutterPowerOnPin >= 0) {
               LOG_INFO("Turning off shutter power");
               digitalWrite(shutterPowerOnPin, shutterPowerOnLowActive ? HIGH : LOW);
             } else if (shutterCloseDrivePin >= 0) {
               digitalWrite(shutterCloseDrivePin, shutterCloseDriveLowActive ? HIGH : LOW);
+              }
             }
           }
           break;
         case SHUTTER_CLOSED:
-            LOG_INFO("Shutter is CLOSED, checking close sensor");
+            //LOG_INFO("Shutter is CLOSED, checking close sensor");
             if (digitalRead(shutterCloseSensorPin) != (shutterCloseSensorLowActive ? LOW : HIGH)) {
               shutterStatus = SHUTTER_ERROR;
-              LOG_ERROR("Shutter CLOSE sensor not active, error");
+              //LOG_ERROR("Shutter CLOSE sensor not active, error");
             }
             break;
           case SHUTTER_ERROR:
             if (!shutterErrorLogged) {
-              LOG_ERROR("Shutter is in ERROR state, manual intervention required");
+              //LOG_ERROR("Shutter is in ERROR state, manual intervention required");
               shutterErrorLogged = true;
             }
             break;
           default:
-            LOG_ERROR("Unknown shutter state - set to ERROR");
+            //LOG_ERROR("Unknown shutter state - set to ERROR");
             shutterStatus = SHUTTER_ERROR;
             break;
         }
@@ -643,10 +669,10 @@ private:
         // Shutter operation complete
         if (shutterStatus == SHUTTER_OPENING) {
           shutterStatus = SHUTTER_OPEN;
-          LOG_INFO("Shutter is now OPEN");
+          //LOG_INFO("Shutter is now OPEN");
         } else {
           shutterStatus = SHUTTER_CLOSED;
-          LOG_INFO("Shutter is now CLOSED");
+          //LOG_INFO("Shutter is now CLOSED");
         }
         
         // Turn off motor
@@ -712,6 +738,14 @@ private:
     }
   }
 
+  bool isMountParkedSensorActive() {
+    if(mountParkedSensorPin >= 0 ) {
+      return digitalRead(mountParkedSensorPin) == (mountParkedSensorLowActive ? LOW : HIGH);
+    }
+    return true;
+  }
+  
+
 public:
   /**
    * @brief Constructor for ArduinoDome
@@ -729,6 +763,7 @@ public:
    * @param shutter_open_pin Optional shutter open sensor pin
    * @param shutter_close_pin Optional shutter close sensor pin
    * @param home_sensor_pin Optional home sensor input pin
+    * @param mount_parked_sensor_pin Optional mount parked sensor input pin
    * @param shutter_power_on_pin Optional motor power enable pin for shutter (direction mode)
    * @param shutter_direction_pin Optional direction pin used when shutter_power_on_pin is set
    */
@@ -740,7 +775,8 @@ public:
          bool open_drive_low_active = false, bool close_drive_low_active = false,
          bool power_on_low_active = false, bool direction_low_active = false,
          bool open_sensor_low_active = true, bool close_sensor_low_active = true,
-         bool home_sensor_low_active = true)
+         bool home_sensor_low_active = true, int mount_parked_sensor_pin = -1,
+         bool mount_parked_sensor_low_active = false)
     : AlpacaDeviceDome(devicename, devicenumber, description, server, true),
       canFindHome(home_sensor_pin >= 0),
       canPark(true),
@@ -776,6 +812,7 @@ public:
       shutterOpenSensorPin(shutter_open_pin),
       shutterCloseSensorPin(shutter_close_pin),
       homeSensorPin(home_sensor_pin),
+      mountParkedSensorPin(mount_parked_sensor_pin),
       shutterPowerOnPin(shutter_power_on_pin),
       shutterDirectionPin(shutter_direction_pin),
       shutterOpenDriveLowActive(open_drive_low_active),
@@ -785,6 +822,7 @@ public:
       shutterOpenSensorLowActive(open_sensor_low_active),
       shutterCloseSensorLowActive(close_sensor_low_active),
       homeSensorLowActive(home_sensor_low_active),
+      mountParkedSensorLowActive(mount_parked_sensor_low_active),
       shutterErrorLogged(false) {
     loadSettingsFromEEPROM();
     loadShutterStateFromEEPROM();
@@ -1205,6 +1243,7 @@ public:
           request->hasParam("shutter_open_sensor_pin", true) &&
           request->hasParam("shutter_close_sensor_pin", true) &&
           request->hasParam("home_sensor_pin", true) &&
+          request->hasParam("mount_parked_sensor_pin", true) &&
           request->hasParam("shutter_power_on_pin", true) &&
           request->hasParam("shutter_direction_pin", true)) {
         int newAzimuthStepPin = request->getParam("azimuth_step_pin", true)->value().toInt();
@@ -1215,13 +1254,14 @@ public:
         int newShutterOpenSensorPin = request->getParam("shutter_open_sensor_pin", true)->value().toInt();
         int newShutterCloseSensorPin = request->getParam("shutter_close_sensor_pin", true)->value().toInt();
         int newHomeSensorPin = request->getParam("home_sensor_pin", true)->value().toInt();
+        int newMountParkedSensorPin = request->getParam("mount_parked_sensor_pin", true)->value().toInt();
         int newShutterPowerOnPin = request->getParam("shutter_power_on_pin", true)->value().toInt();
         int newShutterDirectionPin = request->getParam("shutter_direction_pin", true)->value().toInt();
 
         if (setPinConfiguration(newAzimuthStepPin, newAzimuthDirPin, newAzimuthEnablePin,
                                 newShutterOpenDrivePin, newShutterCloseDrivePin,
                                 newShutterOpenSensorPin, newShutterCloseSensorPin,
-                                newHomeSensorPin, newShutterPowerOnPin,
+                                newHomeSensorPin, newMountParkedSensorPin, newShutterPowerOnPin,
                                 newShutterDirectionPin)) {
           message += "GPIO configuration updated and saved.<br>";
         } else {
@@ -1237,9 +1277,11 @@ public:
         bool newOpenSensorLowActive  = request->hasParam("open_sensor_low_active", true);
         bool newCloseSensorLowActive = request->hasParam("close_sensor_low_active", true);
         bool newHomeSensorLowActive  = request->hasParam("home_sensor_low_active", true);
+        bool newMountParkedSensorLowActive = request->hasParam("mount_parked_sensor_low_active", true);
         setPolarity(newOpenDriveLowActive, newCloseDriveLowActive, newPowerOnLowActive, newDirectionLowActive,
-                    newOpenSensorLowActive, newCloseSensorLowActive, newHomeSensorLowActive);
-        message += "Output polarity updated and saved.<br>";
+              newOpenSensorLowActive, newCloseSensorLowActive, newHomeSensorLowActive,
+              newMountParkedSensorLowActive);
+        message += "Sensor and output polarity updated and saved.<br>";
       }
 
       if (request->hasParam("wifi_ssid", true) && request->hasParam("wifi_password", true)) {
@@ -1371,6 +1413,8 @@ public:
       html += "<input type='number' name='shutter_close_sensor_pin' min='-1' max='16' value='" + String(shutterCloseSensorPin) + "' required>";
       html += "<label>Home Sensor:</label>";
       html += "<input type='number' name='home_sensor_pin' min='-1' max='16' value='" + String(homeSensorPin) + "' required>";
+      html += "<label>Mount Parked Sensor:</label>";
+      html += "<input type='number' name='mount_parked_sensor_pin' min='-1' max='16' value='" + String(mountParkedSensorPin) + "' required>";
       html += "<label>Power-On:</label>";
       html += "<input type='number' name='shutter_power_on_pin' min='-1' max='16' value='" + String(shutterPowerOnPin) + "' required>";
       html += "<label>Direction:</label>";
@@ -1389,6 +1433,7 @@ public:
       html += "<label><input type='checkbox' name='open_sensor_low_active' value='1'" + String(shutterOpenSensorLowActive ? " checked" : "") + "> Open Sensor LOW=open</label>";
       html += "<label><input type='checkbox' name='close_sensor_low_active' value='1'" + String(shutterCloseSensorLowActive ? " checked" : "") + "> Close Sensor LOW=closed</label>";
       html += "<label><input type='checkbox' name='home_sensor_low_active' value='1'" + String(homeSensorLowActive ? " checked" : "") + "> Home Sensor LOW=home</label>";
+      html += "<label><input type='checkbox' name='mount_parked_sensor_low_active' value='1'" + String(mountParkedSensorLowActive ? " checked" : "") + "> Mount Parked Sensor LOW=parked</label>";
       html += "<input type='hidden' name='polarity_update' value='1'>";
       html += "<input type='submit' value='Save'>";
       html += "</form></div>";
@@ -1400,6 +1445,7 @@ public:
       html += "<div class='info-row'><span class='info-label'>Altitude:</span><span>" + String(currentAltitude, 2) + "&deg;</span></div>";
       html += "<div class='info-row'><span class='info-label'>Slewing:</span><span>" + String(GetSlewing() ? "Yes" : "No") + "</span></div>";
       html += "<div class='info-row'><span class='info-label'>Shutter:</span><span>" + String(shutterStateToText(shutterStatus)) + "</span></div>";
+      html += "<div class='info-row'><span class='info-label'>Mount Parked Sensor:</span><span>" + String(mountParkedSensorPin < 0 ? "Disabled" : (isMountParkedSensorActive() ? "Active" : "Inactive")) + "</span></div>";
       html += "</div>";
 
       html += "<div class='form-section'><form method='POST' action='" + baseUrl + "'>";

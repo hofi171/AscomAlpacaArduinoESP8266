@@ -34,7 +34,7 @@ const int SWITCH_VALUE_DECIMAL_DIGITS = 1;
 #include "implementation/ArduinoSafetyMonitor.h"
 #include "implementation/ArduinoCoverCalibrator.h"
 
-#define HOSTNAME "Arduino-Alpaca-Focuser" // Change this to your desired hostname
+#define HOSTNAME "Arduino-Alpaca-Dome" // Change this to your desired hostname
 
 const char *ssid;
 const char *password;
@@ -57,11 +57,11 @@ ArduinoCoverCalibrator *coverCalibrator = nullptr;
 const int ledPin = 2; // GPIO2 is the built-in LED on most ESP8266 boards
 
 // define here the devicetype
-#define IS_ALPACA_FOCUSER_DEVICE
+//#define IS_ALPACA_FOCUSER_DEVICE
 //#define IS_ALPACA_SWITCH_DEVICE
-//#define IS_ALPACA_DOME_DEVICE
-//#define IS_ALPACA_SAFETY_MONITOR_DEVICE
-//#define IS_ALPACA_COVER_CALIBRATOR_DEVICE
+#define IS_ALPACA_DOME_DEVICE
+#define IS_ALPACA_SAFETY_MONITOR_DEVICE
+#define IS_ALPACA_COVER_CALIBRATOR_DEVICE
 
 void setup()
 {
@@ -174,22 +174,22 @@ void setup()
     #ifdef IS_ALPACA_DOME_DEVICE
     LOG_INFO("Start dome = new ArduinoDome(...);");
     // pin 5= shutter open drive, pin 4= shutter close drive, pin 3= shutter open sensor, pin 2= shutter close sensor
-    //dome = new ArduinoDome(HOSTNAME, 0, "Arduino Alpaca Dome based on ESP8266", server, true, false, -1, -1, -1, 5, 4, 3, 2, -1); 
+    dome = new ArduinoDome(HOSTNAME, 0, "Arduino Alpaca Dome based on ESP8266", server, true, false, -1, -1, -1, 5, 4, 3, 2, -1); 
     LOG_INFO("Done dome = new ArduinoDome(...);");
 
     LOG_INFO("Start management->registerDevice(...) dome;");
-    //management->registerDevice(server, dome->GetDeviceName(), dome->GetDeviceType(), dome->GetDeviceNumber(), dome);
+    management->registerDevice(server, dome->GetDeviceName(), dome->GetDeviceType(), dome->GetDeviceNumber(), dome);
     LOG_INFO("Done management->registerDevice(...) dome;");
     #endif
 
     // ### DEVICE TYPE ARDUINO Safety Monitor DEVICE ###
     #ifdef IS_ALPACA_SAFETY_MONITOR_DEVICE
     LOG_INFO("Start safetyMonitor = new ArduinoSafetyMonitor(...);");
-   // safetyMonitor = new ArduinoSafetyMonitor(HOSTNAME, 0, "Arduino Alpaca Safety Monitor based on ESP8266", server, -1, dome); // Pass dome pointer to safety monitor
+    safetyMonitor = new ArduinoSafetyMonitor(HOSTNAME, 0, "Arduino Alpaca Safety Monitor based on ESP8266", server, -1, dome); // Pass dome pointer to safety monitor
     LOG_INFO("Done safetyMonitor = new ArduinoSafetyMonitor(...);");
 
     LOG_INFO("Start management->registerDevice(...) safetyMonitor;");
-   // management->registerDevice(server, safetyMonitor->GetDeviceName(), safetyMonitor->GetDeviceType(), safetyMonitor->GetDeviceNumber(), safetyMonitor);
+    management->registerDevice(server, safetyMonitor->GetDeviceName(), safetyMonitor->GetDeviceType(), safetyMonitor->GetDeviceNumber(), safetyMonitor);
     LOG_INFO("Done management->registerDevice(...) safetyMonitor;");
     #endif
 
