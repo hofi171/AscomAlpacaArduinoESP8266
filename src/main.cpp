@@ -76,8 +76,8 @@ void setup()
   Serial.begin(115200);
   EEPROM.begin(2048);
 
-  // GPIO12/GPIO13 avoid the active dome's GPIO4/GPIO5 shutter outputs.
-  if (extendedGPIO.begin(12, 13)) {
+  // GPIO4/GPIO5 
+  if (extendedGPIO.begin(4, 5)) {
     LOG_INFO("MCP23017 initialized at I2C address 0x20");
   } else {
     LOG_WARN("MCP23017 not found at I2C address 0x20; expander pins are unavailable");
@@ -256,6 +256,13 @@ void setup()
 
 void loop(void)
 {
+  static unsigned long lastMcpStatusLogMs = 0;
+  unsigned long currentTimeMs = millis();
+  if (currentTimeMs - lastMcpStatusLogMs >= 10000UL) {
+    lastMcpStatusLogMs = currentTimeMs;
+    LOG_INFO("MCP23017 status: %s", extendedGPIO.isAvailable() ? "Connected" : "Disconnected");
+  }
+
   // ### DEVICE TYPE ARDUINO FOCUSER DEVICE ###
   #ifdef IS_ALPACA_FOCUSER_DEVICE
   if (focuser != nullptr)
