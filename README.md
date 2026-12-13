@@ -1,6 +1,26 @@
 # AscomAlpacaArduinoESP8266
 Ascom Alpaca Libary for Arduino/ESP8266
 
+## Setup web assets
+
+The setup pages for the Dome, Safety Monitor, Cover Calibrator, Focuser, and Switch (including the Dew Heater diagnostics page) are stored under `data/setup/`; their styles and scripts are under `data/assets/`. The ESP8266 serves these files from LittleFS. Pages request JSON status data separately and poll it every three seconds. Existing form POST handlers still validate and persist configuration.
+
+After changing web assets, upload the LittleFS image as well as the firmware:
+
+```text
+pio run -e d1_mini -t uploadfs
+pio run -e d1_mini -t upload
+```
+
+If PowerShell does not recognize `pio`, use the PlatformIO executable directly (replace `COM3` with the board's serial port):
+
+```powershell
+& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -e d1_mini -t uploadfs --upload-port COM3
+& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -e d1_mini -t upload --upload-port COM3
+```
+
+LittleFS must mount successfully for setup pages to load. A missing file or failed mount returns an explicit service-unavailable error; Alpaca API routes remain available independently.
+
 ## MCP23017 I/O Expander
 
 The firmware supports an optional MCP23017 on the ESP8266 I2C bus. Connect SDA to GPIO12, SCL to GPIO13, and share ground. The firmware uses I2C address `0x20` by default; set the expander address jumpers accordingly. Power the MCP23017 and its I2C pull-ups for 3.3 V logic. Do not connect 5 V signals to ESP8266 or MCP23017 pins.

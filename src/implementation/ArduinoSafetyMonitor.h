@@ -3,6 +3,8 @@
 
 #include <EEPROM.h>
 #include <ESP8266WiFi.h>
+#include <ArduinoJson.h>
+#include "SetupWeb.h"
 #include "alpaca_api/Alpaca_Device_SafetyMonitor.h"
 
 /**
@@ -212,77 +214,28 @@ public:
         }
       }
 
-      String html = "<html><head><meta http-equiv='refresh' content='2;url=/setup/v1/safetymonitor/" +
-                    String(GetDeviceNumber()) + "/setup'></head><body>";
-      html += "<h1>Safety Monitor Setup</h1>";
-      html += "<p>" + (message.length() > 0 ? message : String("No changes submitted")) + "</p>";
-      html += "<p>Redirecting back to setup page...</p></body></html>";
-      request->send(200, "text/html", html);
+      String baseUrl = "/setup/v1/safetymonitor/" + String(GetDeviceNumber()) + "/setup";
+      redirectSetupWithNotice(request, baseUrl, "", message.length() > 0 ? message : String("No changes submitted"));
       return;
     }
 
-    // Prepare response for GET request - use simpler approach to avoid crashes
-    checkSensors(); // refresh state before rendering
+    sendSetupFile(request, "/setup/safetymonitor.html");
+  }
 
-    String html = "<!DOCTYPE html><html><head>";
-    html += "<meta charset='UTF-8'>";
-    html += "<meta name='viewport' content='width=device-width, initial-scale=1.0'>";
-    html += "<title>Safety Monitor Setup</title>";
-    html += "<style>";
-    html += "body { font-family: Arial, sans-serif; margin: 20px; background-color: #f0f0f0; }";
-    html += "h1 { color: #333; margin-bottom: 10px; }";
-    html += ".container { max-width: 600px; margin: 0 auto; background-color: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }";
-    html += ".info-section { background-color: #e8f4f8; padding: 15px; border-radius: 5px; margin-bottom: 20px; }";
-    html += ".form-section { background-color: #f9f9f9; padding: 15px; border-radius: 5px; margin-bottom: 15px; }";
-    html += ".info-row { display: flex; justify-content: space-between; margin: 8px 0; padding: 8px 0; border-bottom: 1px solid #ddd; }";
-    html += ".info-label { font-weight: bold; color: #555; }";
-    html += ".safe { color: #00aa00; font-weight: bold; }";
-    html += ".unsafe { color: #cc0000; font-weight: bold; }";
-    html += "h2 { color: #555; font-size: 1.1em; margin-top: 0; margin-bottom: 15px; }";
-    html += "label { display: block; margin: 10px 0 5px 0; font-weight: bold; }";
-    html += "input[type='number'] { width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box; margin-bottom: 10px; }";
-    html += "input[type='submit'] { background-color: #0066cc; color: white; padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; }";
-    html += "input[type='submit']:hover { background-color: #0052a3; }";
-    html += ".help-text { font-size: 0.85em; color: #666; margin-top: 5px; }";
-    html += ".link-section { background-color: #e3f2fd; padding: 15px; border-radius: 5px; margin-bottom: 20px; border-left: 4px solid #2196F3; }";
-    html += "a { color: #0066cc; text-decoration: none; }";
-    html += "a:hover { text-decoration: underline; }";
-    html += "</style></head><body><div class='container'>";
-
-    html += "<h1>Safety Monitor Setup</h1>";
-    html += "<p style='color: #666; font-size: 0.9em;'>Device: " + GetDeviceName() + "</p>";
-
-    bool overall = weatherSafe && powerSafe && hardwareSafe && domeSafe;
-
-    // Status section - simple without dome access
-    html += "<div class='info-section'><h2>Sensor Status</h2>";
-    html += "<div class='info-row'><span class='info-label'>Overall:</span><span class='" + String(overall ? "safe" : "unsafe") + "'>" + String(overall ? "SAFE" : "UNSAFE") + "</span></div>";
-    html += "<div class='info-row'><span class='info-label'>Weather:</span><span class='" + String(weatherSafe ? "safe" : "unsafe") + "'>" + String(weatherSafe ? "SAFE" : "UNSAFE") + "</span></div>";
-    html += "<div class='info-row'><span class='info-label'>Power:</span><span class='" + String(powerSafe ? "safe" : "unsafe") + "'>" + String(powerSafe ? "SAFE" : "UNSAFE") + "</span></div>";
-    html += "<div class='info-row'><span class='info-label'>Hardware (pin " + String(safetySensorPin) + "):</span><span class='" + String(hardwareSafe ? "safe" : "unsafe") + "'>" + String(hardwareSafe ? "SAFE" : "UNSAFE") + "</span></div>";
-    html += "<div class='info-row'><span class='info-label'>Dome:</span><span class='" + String(domeSafe ? "safe" : "unsafe") + "'>" + String(domeSafe ? "SAFE" : "UNSAFE") + "</span></div>";
-    html += "</div>";
-
-    // Sensor pin configuration form
-    html += "<div class='form-section'><form method='POST'>";
-    html += "<h2>Sensor Pin Configuration</h2>";
-    html += "<label for='sensor_pin'>Safety Sensor Pin:</label>";
-    html += "<input type='number' id='sensor_pin' name='sensor_pin' min='-1' max='16' value='" + String(safetySensorPin) + "' required>";
-    html += "<div class='help-text'>GPIO pin for safety sensor (use -1 to disable). HIGH = safe.</div>";
-    html += "<input type='submit' value='Save Sensor Pin'>";
-    html += "</form></div>";
-
-    // Information section
-    html += "<div class='link-section'>";
-    html += "<strong>System Configuration:</strong><br>";
-    html += "Network and WiFi settings are configured via the <a href='/setup/v1/dome/0/setup'>Dome Setup Page</a>";
-    html += "</div>";
-
-    html += "<p style='text-align: center; margin-top: 30px;'>";
-    html += "<a href='/management/v1/description'>Back to API</a>";
-    html += "</p></div></body></html>";
-
-    request->send(200, "text/html", html);
+  void sendSetupData(AsyncWebServerRequest *request) {
+    bool overall = checkSensors();
+    DynamicJsonBuffer jsonBuffer(256);
+    JsonObject &data = jsonBuffer.createObject();
+    data["device_name"] = GetDeviceName();
+    data["sensor_pin"] = safetySensorPin;
+    data["overall_safe"] = overall;
+    data["weather_safe"] = weatherSafe;
+    data["power_safe"] = powerSafe;
+    data["hardware_safe"] = hardwareSafe;
+    data["dome_safe"] = domeSafe;
+    String payload;
+    data.printTo(payload);
+    request->send(200, "application/json", payload);
   }
 
 };

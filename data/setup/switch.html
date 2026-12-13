@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Switch Setup</title>
+  <link rel="stylesheet" href="/assets/setup.css">
+  <script src="/assets/switch.js" defer></script>
+</head>
+<body>
+  <main class="container">
+    <h1>Switch Setup - <span id="device_name">--</span></h1>
+    <p id="load-error" class="error" role="alert" hidden></p>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <section class="info-section">
+      <h2>Pages</h2>
+      <p><a data-link="custom0">Custom Switch 0</a></p>
+      <p><a data-link="custom1">Custom Switch 1</a></p>
+      <p><a data-link="dht22">DHT22 Sensors 2-3</a></p>
+      <p><a data-link="dew1">Dew Heater 1</a></p>
+      <p><a data-link="dew2">Dew Heater 2</a></p>
+      <p><a data-link="bank0">Switches 0-1</a> | <a data-link="bank1">Switches 2-3</a> | <a data-link="bank2">Dew Heater Overview</a></p>
+    </section>
+    <section class="form-section">
+      <form method="post">
+        <h2>WiFi</h2>
+        <label>SSID <input type="text" name="wifi_ssid" maxlength="31" required></label>
+        <label>Password <input type="password" name="wifi_password" maxlength="63" placeholder="Leave empty to keep current"></label>
+        <input type="submit" value="Save WiFi Settings">
+      </form>
+    </section>
+    <section class="form-section">
+      <form method="post">
+        <h2>LED</h2>
+        <input type="hidden" name="led_page" value="1">
+        <label class="checkbox"><input type="checkbox" name="led_disable"> Disable onboard LED (GPIO2 HIGH)</label>
+        <input type="submit" value="Save LED Setting">
+      </form>
+    </section>
+    <footer><a href="/management/v1/description">Back to API</a></footer>
+  </main>
+</body>
+</html>

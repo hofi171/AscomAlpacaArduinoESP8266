@@ -13,6 +13,7 @@
 // #include <ESPAsyncWebServer.h>
 #include <ESP8266mDNS.h>
 #include <EEPROM.h>
+#include <LittleFS.h>
 
 #include "DebugLog.h"
 #include "ESP32DebugData.h"
@@ -42,6 +43,7 @@ const char *password;
 const char *hostname = HOSTNAME;
 
 AsyncWebServer server(80); // default HTTP port for Alpaca API is 80
+bool littleFsReady = false;
 ExtendedGPIO extendedGPIO;
 
 AlpacaManagement *management = new AlpacaManagement();
@@ -75,6 +77,14 @@ void setup()
   LOG_INFO("Pin mode set for LED pin %d", ledPin);
   Serial.begin(115200);
   EEPROM.begin(2048);
+
+  littleFsReady = LittleFS.begin();
+  if (!littleFsReady) {
+    LOG_ERROR("LittleFS mount failed; setup pages will be unavailable");
+  } else {
+    server.serveStatic("/assets/", LittleFS, "/assets/").setCacheControl("max-age=86400");
+    LOG_INFO("LittleFS mounted");
+  }
 
   // GPIO4/GPIO5 
   if (extendedGPIO.begin(4, 5)) {
@@ -162,6 +172,13 @@ void setup()
     LOG_INFO("Start focuser = new ArduinoFocuser(...);");
     focuser = new ArduinoFocuser(HOSTNAME, 0, "Arduino Alpaca Focuser based on ESP8266", server);
     LOG_INFO("Done focuser = new ArduinoFocuser(...);");
+    server.on("/api/ui/focuser/data", HTTP_GET, [](AsyncWebServerRequest *request) {
+      if (focuser == nullptr) {
+        request->send(503, "application/json", "{\"error\":\"Focuser is unavailable\"}");
+        return;
+      }
+      focuser->sendSetupData(request);
+    });
 
     LOG_INFO("Start management->registerDevice(...);");
     management->registerDevice(server, focuser->GetDeviceName(), focuser->GetDeviceType(), focuser->GetDeviceNumber(), focuser);
@@ -173,6 +190,20 @@ void setup()
     LOG_INFO("Start switchDevice = new ArduinoSwitch(...);");
     switchDevice = new ArduinoSwitch(HOSTNAME, 0, "Arduino Alpaca Switch based on ESP8266", server, 11);
     LOG_INFO("Done switchDevice = new ArduinoSwitch(...);");
+    server.on("/api/ui/switch/data", HTTP_GET, [](AsyncWebServerRequest *request) {
+      if (switchDevice == nullptr) {
+        request->send(503, "application/json", "{\"error\":\"Switch is unavailable\"}");
+        return;
+      }
+      switchDevice->sendSetupData(request);
+    });
+    server.on("/api/ui/switch/debug", HTTP_GET, [](AsyncWebServerRequest *request) {
+      if (switchDevice == nullptr) {
+        request->send(503, "application/json", "{\"error\":\"Switch is unavailable\"}");
+        return;
+      }
+      switchDevice->sendDebugData(request);
+    });
     
     LOG_INFO("Start management->registerDevice(...);");
     management->registerDevice(server, switchDevice->GetDeviceName(), switchDevice->GetDeviceType(), switchDevice->GetDeviceNumber(), switchDevice);
@@ -185,6 +216,13 @@ void setup()
     // pin 5= shutter open drive, pin 4= shutter close drive, pin 3= shutter open sensor, pin 2= shutter close sensor
     dome = new ArduinoDome(HOSTNAME, 0, "Arduino Alpaca Dome based on ESP8266", server, true, false, -1, -1, -1, 5, 4, 3, 2, -1); 
     LOG_INFO("Done dome = new ArduinoDome(...);");
+    server.on("/api/ui/dome/data", HTTP_GET, [](AsyncWebServerRequest *request) {
+      if (dome == nullptr) {
+        request->send(503, "application/json", "{\"error\":\"Dome device is unavailable\"}");
+        return;
+      }
+      dome->sendSetupData(request);
+    });
 
     LOG_INFO("Start management->registerDevice(...) dome;");
     management->registerDevice(server, dome->GetDeviceName(), dome->GetDeviceType(), dome->GetDeviceNumber(), dome);
@@ -196,6 +234,13 @@ void setup()
     LOG_INFO("Start safetyMonitor = new ArduinoSafetyMonitor(...);");
     safetyMonitor = new ArduinoSafetyMonitor(HOSTNAME, 0, "Arduino Alpaca Safety Monitor based on ESP8266", server, -1, dome); // Pass dome pointer to safety monitor
     LOG_INFO("Done safetyMonitor = new ArduinoSafetyMonitor(...);");
+    server.on("/api/ui/safetymonitor/data", HTTP_GET, [](AsyncWebServerRequest *request) {
+      if (safetyMonitor == nullptr) {
+        request->send(503, "application/json", "{\"error\":\"Safety Monitor is unavailable\"}");
+        return;
+      }
+      safetyMonitor->sendSetupData(request);
+    });
 
     LOG_INFO("Start management->registerDevice(...) safetyMonitor;");
     management->registerDevice(server, safetyMonitor->GetDeviceName(), safetyMonitor->GetDeviceType(), safetyMonitor->GetDeviceNumber(), safetyMonitor);
@@ -209,6 +254,13 @@ void setup()
     // Use defaults for relay_pin=-1, cover_open_pin=-1, cover_close_pin=-1, relay_inverted=false, use_servo=false
     coverCalibrator = new ArduinoCoverCalibrator(HOSTNAME, 0, "Arduino Alpaca Cover Calibrator based on ESP8266", server);
     LOG_INFO("Done coverCalibrator = new ArduinoCoverCalibrator(...);");
+    server.on("/api/ui/covercalibrator/data", HTTP_GET, [](AsyncWebServerRequest *request) {
+      if (coverCalibrator == nullptr) {
+        request->send(503, "application/json", "{\"error\":\"Cover Calibrator is unavailable\"}");
+        return;
+      }
+      coverCalibrator->sendSetupData(request);
+    });
 
     LOG_INFO("Start management->registerDevice(...) coverCalibrator;");
     management->registerDevice(server, coverCalibrator->GetDeviceName(), coverCalibrator->GetDeviceType(), coverCalibrator->GetDeviceNumber(), coverCalibrator);

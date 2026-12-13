@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dew Heater Debug</title>
+  <link rel="stylesheet" href="/assets/setup.css">
+  <script src="/assets/switch-dewheater-debug.js" defer></script>
+</head>
+<body>
+  <main class="container">
+    <h1>Dew Heater Debug</h1>
+    <p id="load-error" class="error" role="alert" hidden></p>
+    <section class="info-section">
+      <h2>Current Dew Heater Status</h2>
+      <div id="dew-heaters"></div>
+    </section>
+    <section class="info-section">
+      <h2>Debug Data</h2>
+      <div id="debug-entries" aria-live="polite"></div>
+    </section>
+    <p><a data-link="overview">Back to Dew Heater Overview</a> | <a data-link="home">Main Setup</a></p>
+  </main>
+</body>
+</html>

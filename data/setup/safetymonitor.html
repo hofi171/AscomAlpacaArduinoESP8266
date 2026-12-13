@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Safety Monitor Setup</title>
+  <link rel="stylesheet" href="/assets/setup.css">
+  <script src="/assets/safetymonitor.js" defer></script>
+</head>
+<body>
+  <main class="container">
+    <h1>Safety Monitor Setup</h1>
+    <p>Device: <span id="device_name">--</span></p>
+    <p id="load-error" class="error" role="alert" hidden></p>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <section class="info-section">
+      <h2>Sensor Status</h2>
+      <div class="info-row"><span>Overall</span><strong id="overall_status">--</strong></div>
+      <div class="info-row"><span>Weather</span><strong id="weather_status">--</strong></div>
+      <div class="info-row"><span>Power</span><strong id="power_status">--</strong></div>
+      <div class="info-row"><span>Hardware (<span id="pin_display">--</span>)</span><strong id="hardware_status">--</strong></div>
+      <div class="info-row"><span>Dome</span><strong id="dome_status">--</strong></div>
+    </section>
+    <section class="form-section">
+      <form method="post">
+        <h2>Sensor Pin Configuration</h2>
+        <label>Safety Sensor Pin
+          <input type="number" name="sensor_pin" min="-1" max="16" required>
+        </label>
+        <p class="help-text">Use -1 to disable. HIGH indicates safe.</p>
+        <input type="submit" value="Save Sensor Pin">
+      </form>
+    </section>
+    <section class="info-section">
+      <strong>System Configuration:</strong><br>
+      Network and WiFi settings are configured via the <a href="/setup/v1/dome/0/setup">Dome Setup Page</a>.
+    </section>
+    <footer><a href="/management/v1/description">Back to API</a></footer>
+  </main>
+</body>
+</html>

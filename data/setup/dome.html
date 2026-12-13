@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dome Setup</title>
+  <link rel="stylesheet" href="/assets/setup.css">
+  <script src="/assets/dome.js" defer></script>
+</head>
+<body>
+  <main class="container">
+    <h1>Dome Setup</h1>
+    <nav class="nav" aria-label="Setup pages">
+      <a data-page-link="" href="?">Status</a>
+      <a data-page-link="settings" href="?page=settings">Settings</a>
+      <a data-page-link="gpio" href="?page=gpio">GPIO</a>
+      <a data-page-link="polarity" href="?page=polarity">Polarity</a>
+    </nav>
+
+    <p id="notice" class="notice" role="status" hidden></p>
+    <p id="load-error" class="error" role="alert" hidden></p>
+
+    <section data-page="">
+      <div class="info-section">
+        <h2>Current Status</h2>
+        <div class="info-row"><span>Azimuth</span><span id="current_azimuth_display">--</span></div>
+        <div class="info-row"><span>Altitude</span><span id="current_altitude_display">--</span></div>
+        <div class="info-row"><span>Slewing</span><span id="slewing_display">--</span></div>
+        <div class="info-row"><span>Shutter</span><span id="shutter_status_display">--</span></div>
+        <div class="info-row"><span>Mount Parked Sensor</span><span id="mount_parked_display">--</span></div>
+        <div class="info-row"><span>MCP23017</span><span id="mcp23017_display">--</span></div>
+      </div>
+      <div class="form-section">
+        <form method="post">
+          <h2>Set Current Position</h2>
+          <label>Azimuth (&deg;) <input type="number" name="current_azimuth" min="0" max="359.99" step="0.01" required></label>
+          <label>Altitude (&deg;) <input type="number" name="current_altitude" min="0" max="90" step="0.01" required></label>
+          <input type="submit" value="Set Position">
+        </form>
+      </div>
+      <div class="form-section">
+        <form method="post">
+          <h2>WiFi</h2>
+          <label>SSID <input type="text" name="wifi_ssid" maxlength="31" required></label>
+          <label>Password <input type="password" name="wifi_password" maxlength="63" placeholder="Leave empty to keep current"></label>
+          <p class="help-text">Device will restart after saving. The current network name is shown; the password is never retrieved or displayed.</p>
+          <input type="submit" value="Save WiFi">
+        </form>
+      </div>
+    </section>
+
+    <section data-page="settings" hidden>
+      <div class="form-section">
+        <form method="post">
+          <h2>Dome Settings</h2>
+          <label>Home Azimuth (&deg;) <input type="number" name="home_azimuth" min="0" max="359.99" step="0.01" required></label>
+          <label>Park Azimuth (&deg;) <input type="number" name="park_azimuth" min="0" max="359.99" step="0.01" required></label>
+          <label>Park Altitude (&deg;) <input type="number" name="park_altitude" min="0" max="90" step="0.01" required></label>
+          <label>Azimuth Speed (&deg;/s) <input type="number" name="azimuth_speed" min="0.1" max="60" step="0.1" required></label>
+          <label>Altitude Speed (&deg;/s) <input type="number" name="altitude_speed" min="0.1" max="30" step="0.1" required></label>
+          <label>Shutter Duration (ms) <input type="number" name="shutter_duration" min="1000" max="300000" step="100" required></label>
+          <p class="help-text">Settings are stored in EEPROM.</p>
+          <input type="submit" value="Save">
+        </form>
+      </div>
+    </section>
+
+    <section data-page="gpio" hidden>
+      <div class="form-section">
+        <form method="post">
+          <h2>GPIO Configuration</h2>
+          <p class="help-text">Use -1 to disable, ESP8266 GPIOs 0-16, or MCP23017 pins 100-115. MCP pins cannot drive azimuth step pulses.</p>
+          <label>Azimuth Step <input type="number" name="azimuth_step_pin" min="-1" max="115" required></label>
+          <label>Azimuth Direction <input type="number" name="azimuth_dir_pin" min="-1" max="115" required></label>
+          <label>Azimuth Enable <input type="number" name="azimuth_enable_pin" min="-1" max="115" required></label>
+          <label>Shutter Open Drive <input type="number" name="shutter_open_drive_pin" min="-1" max="115" required></label>
+          <label>Shutter Close Drive <input type="number" name="shutter_close_drive_pin" min="-1" max="115" required></label>
+          <label>Open Sensor <input type="number" name="shutter_open_sensor_pin" min="-1" max="115" required></label>
+          <label>Close Sensor <input type="number" name="shutter_close_sensor_pin" min="-1" max="115" required></label>
+          <label>Home Sensor <input type="number" name="home_sensor_pin" min="-1" max="115" required></label>
+          <label>Mount Parked Sensor <input type="number" name="mount_parked_sensor_pin" min="-1" max="115" required></label>
+          <label>Power-On <input type="number" name="shutter_power_on_pin" min="-1" max="115" required></label>
+          <label>Direction <input type="number" name="shutter_direction_pin" min="-1" max="115" required></label>
+          <input type="submit" value="Save">
+        </form>
+      </div>
+    </section>
+
+    <section data-page="polarity" hidden>
+      <div class="form-section">
+        <form method="post">
+          <h2>Output Polarity</h2>
+          <label class="checkbox"><input type="checkbox" name="open_drive_low_active" value="1"> Open Drive LOW active</label>
+          <label class="checkbox"><input type="checkbox" name="close_drive_low_active" value="1"> Close Drive LOW active</label>
+          <label class="checkbox"><input type="checkbox" name="power_on_low_active" value="1"> Power-On LOW active</label>
+          <label class="checkbox"><input type="checkbox" name="direction_low_active" value="1"> Direction LOW=open</label>
+          <label class="checkbox"><input type="checkbox" name="open_sensor_low_active" value="1"> Open Sensor LOW=open</label>
+          <label class="checkbox"><input type="checkbox" name="close_sensor_low_active" value="1"> Close Sensor LOW=closed</label>
+          <label class="checkbox"><input type="checkbox" name="home_sensor_low_active" value="1"> Home Sensor LOW=home</label>
+          <label class="checkbox"><input type="checkbox" name="mount_parked_sensor_low_active" value="1"> Mount Parked Sensor LOW=parked</label>
+          <input type="hidden" name="polarity_update" value="1">
+          <input type="submit" value="Save">
+        </form>
+      </div>
+    </section>
+
+    <footer><a href="/management/v1/description">Back to API</a></footer>
+  </main>
+</body>
+</html>

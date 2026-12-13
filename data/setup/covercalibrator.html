@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cover Calibrator Setup</title>
+  <link rel="stylesheet" href="/assets/setup.css">
+  <script src="/assets/covercalibrator.js" defer></script>
+</head>
+<body>
+  <main class="container">
+    <h1>Cover Calibrator Setup</h1>
+    <nav class="nav" aria-label="Setup pages">
+      <a data-page-link="" href="?">Status</a>
+      <a data-page-link="gpio" href="?page=gpio">GPIO</a>
+      <a data-page-link="duration" href="?page=duration">Duration</a>
+      <a data-page-link="servo" href="?page=servo">Servo</a>
+    </nav>
+    <p id="load-error" class="error" role="alert" hidden></p>
+    <p id="notice" class="notice" role="status" hidden></p>
+
+    <section data-page="">
+      <div class="info-section">
+        <h2>Status</h2>
+        <div class="info-row"><span>Cover State</span><span id="cover_state">--</span></div>
+        <div class="info-row"><span>Relay Pin</span><span id="relay_pin_display">--</span></div>
+        <div class="info-row"><span>Open Pin / Servo Pin</span><span id="cover_open_pin_display">--</span></div>
+        <div class="info-row"><span>Close Pin</span><span id="cover_close_pin_display">--</span></div>
+        <div class="info-row"><span>Duration</span><span id="cover_duration_display">--</span></div>
+        <div class="info-row"><span>Relay Inverted</span><span id="relay_inverted_display">--</span></div>
+        <div class="info-row"><span>Servo Enabled</span><span id="use_servo_display">--</span></div>
+        <div class="info-row"><span>Servo Angles</span><span id="servo_angles_display">--</span></div>
+      </div>
+    </section>
+
+    <section data-page="gpio" hidden>
+      <div class="form-section">
+        <form method="post">
+          <h2>GPIO Configuration</h2>
+          <label>Relay Pin <input type="number" name="relay_pin" min="-1" max="16" required></label>
+          <label>Open Pin <input type="number" name="cover_open_pin" min="-1" max="16" required></label>
+          <label>Close Pin <input type="number" name="cover_close_pin" min="-1" max="16" required></label>
+          <label>Open Sensor <input type="number" name="cover_open_sensor_pin" min="-1" max="16" required></label>
+          <label>Close Sensor <input type="number" name="cover_close_sensor_pin" min="-1" max="16" required></label>
+          <input type="hidden" name="page" value="gpio">
+          <input type="submit" value="Save">
+        </form>
+      </div>
+    </section>
+
+    <section data-page="duration" hidden>
+      <div class="form-section">
+        <form method="post">
+          <h2>Duration Settings</h2>
+          <label>Duration (ms) <input type="number" name="cover_duration" min="1000" max="300000" required></label>
+          <label class="checkbox"><input type="checkbox" name="relay_inverted" value="1"> Relay Inverted</label>
+          <input type="hidden" name="relay_inverted_update" value="1">
+          <input type="hidden" name="page" value="duration">
+          <input type="submit" value="Save">
+        </form>
+      </div>
+    </section>
+
+    <section data-page="servo" hidden>
+      <div class="form-section">
+        <form method="post">
+          <h2>Servo Configuration</h2>
+          <label class="checkbox"><input type="checkbox" name="use_servo" value="1"> Enable Servo</label>
+          <label>Open Angle <input type="number" name="servo_open_angle" min="0" max="360" required></label>
+          <label>Closed Angle <input type="number" name="servo_closed_angle" min="0" max="360" required></label>
+          <input type="hidden" name="servo_update" value="1">
+          <input type="hidden" name="page" value="servo">
+          <input type="submit" value="Save">
+        </form>
+      </div>
+    </section>
+    <footer><a href="/management/v1/description">Back to API</a></footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Custom Switch Setup</title>
+  <link rel="stylesheet" href="/assets/setup.css">
+  <script src="/assets/switch-custom.js" defer></script>
+</head>
+<body>
+  <main class="container">
+    <h1>Custom Switch <span id="switch_id">--</span> <span id="switch_state"></span></h1>
+    <p id="load-error" class="error" role="alert" hidden></p>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <section class="form-section">
+      <form method="post">
+        <label>Name <input type="text" data-name="swname_" maxlength="15"></label>
+        <label>Description <input type="text" data-name="swdesc_" maxlength="20"></label>
+        <label>Switch Type
+          <select data-name="swtype_">
+            <option value="0">Default</option>
+            <option value="2">DHT22 Temp</option>
+            <option value="3">DHT22 Humidity</option>
+            <option value="4">DS18B20 Temp</option>
+          </select>
+        </label>
+        <p id="type-help" class="help-text"></p>
+        <label>Min Value <input type="number" step="any" data-name="swmin_"></label>
+        <label>Max Value <input type="number" step="any" data-name="swmax_"></label>
+        <label>Step Size <input type="number" step="any" data-name="swstep_"></label>
+        <label>Current Value <input type="number" step="any" data-name="swval_"></label>
+        <label>GPIO Output Pin (-1 = none) <input type="number" min="-1" max="16" data-name="swpin_"></label>
+        <label>Temp Input GPIO (DHT22 data pin) <input type="number" min="-1" max="16" data-name="swtempin_"></label>
+        <label>Heater Temp GPIO (DS18B20/NTC; 17=A0) <input type="number" min="-1" max="17" data-name="swheatertemp_"></label>
+        <label class="checkbox"><input type="checkbox" data-name="swrw_"> Can Write (R/W)</label>
+        <label class="checkbox"><input type="checkbox" data-name="swasync_"> Async</label>
+        <label class="checkbox"><input type="checkbox" data-name="swpwm_"> PWM output</label>
+        <input type="submit" value="Save Switch">
+      </form>
+    </section>
+    <p><a data-link="overview">Back to Custom Switch Overview</a> | <a data-link="home">Main Setup</a></p>
+  </main>
+</body>
+</html>

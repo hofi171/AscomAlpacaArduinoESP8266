@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dew Heater Setup</title>
+  <link rel="stylesheet" href="/assets/setup.css">
+  <script src="/assets/switch-dewheater.js" defer></script>
+</head>
+<body>
+  <main class="container">
+    <h1>Dew Heater <span id="slot">--</span> Setup</h1>
+    <p id="switch_map" class="help-text"></p>
+    <p id="load-error" class="error" role="alert" hidden></p>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <section class="form-section">
+      <form method="post">
+        <label>Name <input type="text" name="dh_name" maxlength="15"></label>
+        <label>Description <input type="text" name="dh_desc" maxlength="20"></label>
+        <label>Mode <select name="dh_mode"><option value="automatic">Automatic</option><option value="manual">Manual</option></select></label>
+        <label>Target Temp Offset over Dew Point (&deg;C) <input type="number" step="0.1" name="dh_offset"></label>
+        <label>Target Temp Manual (&deg;C) <input type="number" step="0.1" name="dh_manual"></label>
+        <label>Output Pin <input type="number" min="-1" max="16" name="dh_out"></label>
+        <label>DHT22/AM2302 Sensor Pin <input type="number" min="-1" max="16" name="dh_dht"></label>
+        <label>Heater Temperature Sensor Type
+          <select name="dh_htsens"><option value="ds18b20">DS18B20</option><option value="ntc">NTC Thermistor</option></select>
+        </label>
+        <label>Heater Temperature Sensor Pin (17 = A0/NTC) <input type="number" min="-1" max="17" name="dh_ds"></label>
+        <label>Heater Temperature Offset (&deg;C) <input type="number" step="0.1" name="dh_dsoffset"></label>
+        <label>NTC Fixed Resistor to GND (Ohm) <input type="number" step="1" min="1" name="dh_ntc_series"></label>
+        <label>NTC Nominal Resistance R0 (Ohm) <input type="number" step="1" min="1" name="dh_ntc_r0"></label>
+        <label>NTC Nominal Temperature T0 (&deg;C) <input type="number" step="0.1" name="dh_ntc_t0"></label>
+        <label>NTC Beta <input type="number" step="1" min="1" name="dh_ntc_beta"></label>
+        <p class="help-text">Wiring: VCC -&gt; fixed resistor -&gt; A0 -&gt; NTC -&gt; GND. Use pin 17 for A0.</p>
+        <label>Safety Min Heater Temp (&deg;C) <input type="number" step="0.5" name="dh_safety_min"></label>
+        <label>Safety Max Heater Temp (&deg;C) <input type="number" step="0.5" name="dh_safety_max"></label>
+        <label>Current Heater Temperature <input id="heater_temperature" type="text" readonly></label>
+        <label>Current Dew Point <input id="dew_point" type="text" readonly></label>
+        <input type="submit" value="Save Dew Heater">
+      </form>
+    </section>
+    <p><a data-link="overview">Back to Dew Heater Overview</a> | <a data-link="home">Main Setup</a></p>
+  </main>
+</body>
+</html>

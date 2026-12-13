@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DHT22 Sensor Setup</title>
+  <link rel="stylesheet" href="/assets/setup.css">
+  <script src="/assets/switch-dht22.js" defer></script>
+</head>
+<body>
+  <main class="container">
+    <h1>DHT22 Sensor Setup - Switches 2-3</h1>
+    <p id="load-error" class="error" role="alert" hidden></p>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <form method="post">
+      <section class="form-section">
+        <h2>Switch 2 - Temperature</h2>
+        <label>Name <input type="text" name="dht22_name_2" maxlength="15"></label>
+        <label>Description <input type="text" name="dht22_desc_2" maxlength="20"></label>
+        <label>DHT22/AM2302 Data Pin <input type="number" name="dht22_pin_2" min="-1" max="16"></label>
+        <label>Temperature Offset (&deg;C) <input type="number" name="dht22_offset_2" step="0.1"></label>
+        <label>Current Value <input id="value_2" type="text" readonly></label>
+      </section>
+      <section class="form-section">
+        <h2>Switch 3 - Humidity</h2>
+        <label>Name <input type="text" name="dht22_name_3" maxlength="15"></label>
+        <label>Description <input type="text" name="dht22_desc_3" maxlength="20"></label>
+        <label>DHT22/AM2302 Data Pin <input type="number" name="dht22_pin_3" min="-1" max="16"></label>
+        <label>Current Value <input id="value_3" type="text" readonly></label>
+      </section>
+      <section id="dew-point" class="form-section">
+        <h2>Switch 8 - Dew Point (read-only)</h2>
+        <p class="help-text">Calculated from switches 2 and 3. No configuration needed.</p>
+        <label>Current Value (&deg;C) <input id="value_8" type="text" readonly></label>
+      </section>
+      <input type="submit" value="Save DHT22 Settings">
+    </form>
+    <p><a data-link="overview">Back to DHT22 Overview</a> | <a data-link="home">Main Setup</a></p>
+  </main>
+</body>
+</html>

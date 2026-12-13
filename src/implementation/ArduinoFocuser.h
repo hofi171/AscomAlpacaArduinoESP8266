@@ -8,6 +8,8 @@
 #include <OneWire.h>
 #include <DallasTemperature.h>
 #include <EEPROM.h>
+#include <ArduinoJson.h>
+#include "SetupWeb.h"
 #include "WiFi_Config.h"
 #include "ESP32DebugData.h"
 
@@ -662,18 +664,16 @@ public:
       }
       
       // Redirect back to GET after POST
-      String html = "<html><head><meta http-equiv='refresh' content='2;url=/setup/v1/focuser/" + 
-                    String(GetDeviceNumber()) + "/setup'></head><body>";
-      html += "<h1>Focuser Setup</h1>";
-      html += "<p>" + message + "</p>";
-      html += "<p>Redirecting back to setup page...</p>";
-      html += "</body></html>";
-      request->send(200, "text/html", html);
+      String baseUrl = "/setup/v1/focuser/" + String(GetDeviceNumber()) + "/setup";
+      redirectSetupWithNotice(request, baseUrl, "", message.length() > 0 ? message : String("No changes submitted"));
       return;
     }
     
     LOG_INFO("Serving focuser setup page");
     // GET request - show the form
+    sendSetupFile(request, "/setup/focuser.html");
+    return;
+#if 0
     String html = "<!DOCTYPE html><html><head>";
     html += "<meta charset='UTF-8'>";
     html += "<meta name='viewport' content='width=device-width, initial-scale=1.0'>";
@@ -855,7 +855,38 @@ public:
     html += "</div>";
     html += "</body></html>";
     
-    request->send(200, "text/html", html);
+#endif
+  }
+
+  void sendSetupData(AsyncWebServerRequest *request) {
+    DynamicJsonBuffer jsonBuffer(1024);
+    JsonObject &data = jsonBuffer.createObject();
+    data["device_name"] = GetDeviceName();
+    data["position"] = GetPosition();
+    data["temperature"] = GetTemperature();
+    data["temperature_valid"] = IsTemperatureSensorValid();
+    data["raw_temperature"] = GetLastRawTemperature();
+    data["temperature_offset"] = GetTemperatureOffset();
+    data["temp_pin"] = GetTemperaturePin();
+    data["max_step"] = maxStep;
+    data["step_size"] = stepSize;
+    data["led_disabled"] = GetLedDisabled();
+    data["moving"] = GetIsMoving();
+    bool accessPointMode = WiFi.getMode() == WIFI_AP;
+    data["wifi_mode"] = accessPointMode ? "Access Point (Fallback)" : "Station (Connected)";
+    data["wifi_ssid"] = accessPointMode ? WiFi.softAPSSID() : WiFi.SSID();
+    data["wifi_config_ssid"] = wifiConfig.getSSID();
+    data["wifi_ip"] = accessPointMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
+    data["wifi_signal"] = accessPointMode ? 0 : WiFi.RSSI();
+    data["hostname"] = WiFi.hostname();
+    data["stepper_mode"] = static_cast<int>(stepper->getStepMode());
+    data["pin1"] = stepper->getPin1();
+    data["pin2"] = stepper->getPin2();
+    data["pin3"] = stepper->getPin3();
+    data["pin4"] = stepper->getPin4();
+    String payload;
+    data.printTo(payload);
+    request->send(200, "application/json", payload);
   }
 };
 

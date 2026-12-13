@@ -8,6 +8,7 @@
 #include <ESP8266WiFi.h>
 #include <EEPROM.h>
 #include <string>
+#include "SetupWeb.h"
 
 // Forward declaration for accessing global WiFiConfig
 extern WiFiConfig wifiConfig;
@@ -1633,12 +1634,14 @@ public:
   void dewHeaterSlotGetHandler(int slot, AsyncWebServerRequest *request) {
     enforceReservedSwitchRoles();
     int i = getDewHeaterSwitchIndexFromSlot(slot);
-    int tempSwitchIdx = getDewHeaterTempSwitchIndexFromSlot(slot);
 
     if (!isValidSwitchId(i)) {
       request->send(400, "text/plain", "Invalid dew heater slot");
       return;
     }
+    sendSetupFile(request, "/setup/switch-dewheater.html");
+    return;
+#if 0
     if (ESP.getFreeHeap() < 5000) {
       static const char lowMemoryPage[] PROGMEM =
         "<!DOCTYPE html><html><body><h2>Setup temporarily unavailable</h2>"
@@ -1737,79 +1740,57 @@ public:
         }
         return String();
       });
+#endif
   }
 
     /** Dedicated GET handler for dew heater debug */
-  void dewHeaterDebugGetHandler(AsyncWebServerRequest *request) {
-    enforceReservedSwitchRoles();
-    String setupUrl = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/setup";
-    String slotUrl  = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/dewheater/debug";
-
-    if (ESP.getFreeHeap() < 5000) {
-      request->send(200, "text/html",
-        "<html><body><h2>Dew Heater Debug </h2>"
-        "<p>Low memory. <a href='" + slotUrl + "'>Reload</a></p></body></html>");
-      return;
+    void dewHeaterDebugGetHandler(AsyncWebServerRequest *request) {
+      enforceReservedSwitchRoles();
+      sendSetupFile(request, "/setup/switch-dewheater-debug.html");
     }
 
-    AsyncResponseStream *response = request->beginResponseStream("text/html");
-    if (response == nullptr) { request->send(500, "text/plain", "Failed to create response"); return; }
-
-    response->print("<!DOCTYPE html><html><head>");
-    response->print("<meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1.0'>");
-    response->print("<title>Dew Heater Debug </title>");
-    response->print("<style>body{font-family:Arial,sans-serif;margin:20px;} .card{border:1px solid #ddd;padding:12px;margin-bottom:14px;} label{display:block;margin:6px 0 2px;} input,select{width:100%;padding:6px;box-sizing:border-box;} .help{font-size:.85em;color:#666;}</style></head><body>");
-    response->print("<h1>Dew Heater Debug</h1>");
-    response->print("<p><a href='"); response->print(setupUrl); response->print("?bank=2'>Back to Dew Heater Overview</a> &nbsp; <a href='"); response->print(setupUrl); response->print("'>Main Setup</a></p>");
-
-    response->print("<div class='card'>");
-    response->print("<p>Current Dew Heater Status:</p>");
-    for (int slot = 1; slot <= 2; slot++) {
-      int i = getDewHeaterSwitchIndexFromSlot(slot);
-      if (!isValidSwitchId(i)) continue;
-      response->print("<h3>Dew Heater "); response->print(slot); response->print("</h3>");
-      response->print("<p>Switch "); response->print(i); response->print(" = heater control &nbsp;|&nbsp; Switch "); response->print(getDewHeaterTempSwitchIndexFromSlot(slot)); response->print(" = heater temperature</p>");
-      if (dewHeaters[i] != nullptr) {
-        char fb[16];
-        response->print("<p>Current Heater Temperature: ");
-        if (dewHeaters[i]->isHeaterTemperatureValid()) { dtostrf(dewHeaters[i]->getHeaterTemperatureC(), 4, 2, fb); response->print(fb); } else { response->print("n/a"); }
-        response->print(" &deg;C</p>");
-        response->print("<p>Current Dew Point: ");
-        if (dewHeaters[i]->isSensorValid()) { dtostrf(dewHeaters[i]->getDewPointC(), 4, 2, fb); response->print(fb); } else { response->print("n/a"); }
-        response->print(" &deg;C</p>");
-      } else {
-        response->print("<p>Dew Heater not initialized.</p>");
+    void sendDebugData(AsyncWebServerRequest *request) {
+      DynamicJsonBuffer jsonBuffer(8192);
+      JsonObject &data = jsonBuffer.createObject();
+      JsonArray &heaters = data.createNestedArray("dew_heaters");
+      for (int slot = 1; slot <= 2; ++slot) {
+        int switchIndex = getDewHeaterSwitchIndexFromSlot(slot);
+        if (!isValidSwitchId(switchIndex)) continue;
+        JsonObject &heater = heaters.createNestedObject();
+        heater["slot"] = slot;
+        heater["switch"] = switchIndex;
+        heater["temp_switch"] = getDewHeaterTempSwitchIndexFromSlot(slot);
+        heater["initialized"] = dewHeaters[switchIndex] != nullptr;
+        if (dewHeaters[switchIndex] != nullptr &&
+            dewHeaters[switchIndex]->isHeaterTemperatureValid()) {
+          heater["temperature"] = dewHeaters[switchIndex]->getHeaterTemperatureC();
+        } else {
+          heater["temperature"] = "n/a";
+        }
+        if (dewHeaters[switchIndex] != nullptr &&
+            dewHeaters[switchIndex]->isSensorValid()) {
+          heater["dew_point"] = dewHeaters[switchIndex]->getDewPointC();
+        } else {
+          heater["dew_point"] = "n/a";
+        }
       }
-    }
 
-    bool hasDebugData = false;
-    for (uint32_t bufferItem = 0; bufferItem < DebugBufferSize; bufferItem++) {
-      /* code */
-      if(debugDataBuffer[bufferItem].milliseconds > 0) {
-        hasDebugData = true;
-        response->print("<p>");
-        response->print(debugDataBuffer[bufferItem].milliseconds);
-        response->print("ms - ");
-        response->print(debugDataBuffer[bufferItem].ErrorCode);
-        response->print(" P1:");
-        response->print(debugDataBuffer[bufferItem].Parameter1);
-        response->print(" P2:");
-        response->print(debugDataBuffer[bufferItem].Parameter2);
-        response->print(" P3:");
-        response->print(debugDataBuffer[bufferItem].Parameter3);
-        response->print(" P4:");
-        response->print(debugDataBuffer[bufferItem].Parameter4);
-        response->print("</p>");
+      JsonArray &entries = data.createNestedArray("entries");
+      for (uint32_t i = 0; i < DebugBufferSize; ++i) {
+        if (debugDataBuffer[i].milliseconds == 0) continue;
+        JsonObject &entry = entries.createNestedObject();
+        entry["milliseconds"] = debugDataBuffer[i].milliseconds;
+        entry["error_code"] = debugDataBuffer[i].ErrorCode;
+        entry["parameter1"] = debugDataBuffer[i].Parameter1;
+        entry["parameter2"] = debugDataBuffer[i].Parameter2;
+        entry["parameter3"] = debugDataBuffer[i].Parameter3;
+        entry["parameter4"] = debugDataBuffer[i].Parameter4;
       }
-    }
 
-    if(!hasDebugData) {
-      response->print("<p>No debug data available.</p>");
+      String payload;
+      data.printTo(payload);
+      request->send(200, "application/json", payload);
     }
-    
-    response->print("</body></html>");
-    request->send(response);
-  }
 
   /** Dedicated POST handler for a single dew heater slot (1 or 2). */
   void dewHeaterSlotPostHandler(int slot, AsyncWebServerRequest *request) {
@@ -1920,9 +1901,9 @@ public:
   /** GET /setup/v1/switch/{n}/dht22 — dedicated small page for ambient sensor setup. */
   void dht22GetHandler(AsyncWebServerRequest *request) {
     enforceReservedSwitchRoles();
-    String setupUrl = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/setup";
-    String selfUrl  = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/dht22";
-
+    sendSetupFile(request, "/setup/switch-dht22.html");
+    return;
+#if 0
     AsyncResponseStream *response = request->beginResponseStream("text/html");
     if (response == nullptr) { request->send(500, "text/plain", "Failed to create response"); return; }
 
@@ -1963,6 +1944,7 @@ public:
     response->print("<p><a href='"); response->print(setupUrl); response->print("'>&#8592; Back to Main Setup</a></p>");
     response->print("</body></html>");
     request->send(response);
+#endif
   }
 
   /** POST /setup/v1/switch/{n}/dht22 — save ambient sensor settings. */
@@ -2016,9 +1998,7 @@ public:
     }
     if (anyChange) scheduleSaveAllToEEPROM();
 
-    String html = "<html><head><meta http-equiv='refresh' content='2;url=" + selfUrl + "'></head><body>";
-    html += "<h1>DHT22 Sensor Setup</h1><p>Settings saved. Redirecting...</p></body></html>";
-    request->send(200, "text/html", html);
+    redirectSetupWithNotice(request, selfUrl, "", anyChange ? "Settings saved." : "No changes detected.");
   }
 
   // ==================== Custom Switch Dedicated Handlers ====================
@@ -2026,10 +2006,14 @@ public:
   /** GET /setup/v1/switch/{n}/customswitch/{idx} — single custom switch config page. */
   void customSwitchGetHandler(int idx, AsyncWebServerRequest *request) {
     enforceReservedSwitchRoles();
-    String setupUrl = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/setup";
-    String selfUrl  = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/customswitch/" + String(idx);
 
     if (!isValidSwitchId(idx)) { request->send(400, "text/plain", "Invalid switch index"); return; }
+
+    sendSetupFile(request, "/setup/switch-custom.html");
+    return;
+#if 0
+    String setupUrl = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/setup";
+    String selfUrl  = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/customswitch/" + String(idx);
 
     AsyncResponseStream *response = request->beginResponseStream("text/html");
     if (response == nullptr) { request->send(500, "text/plain", "Failed to create response"); return; }
@@ -2098,6 +2082,7 @@ public:
     response->print("<p><a href='"); response->print(setupUrl); response->print("?bank=0'>&#8592; Back to Custom Switch Overview</a></p>");
     response->print("</body></html>");
     request->send(response);
+#endif
   }
 
   /** POST /setup/v1/switch/{n}/customswitch/{idx} — save single custom switch settings. */
@@ -2175,9 +2160,7 @@ public:
       scheduleSaveAllToEEPROM();
     }
 
-    String html = "<html><head><meta http-equiv='refresh' content='2;url=" + selfUrl + "'></head><body>";
-    html += "<h1>Switch " + String(idx) + " Setup</h1><p>Settings saved. Redirecting...</p></body></html>";
-    request->send(200, "text/html", html);
+    redirectSetupWithNotice(request, selfUrl, "", changed ? "Settings saved." : "No changes detected.");
   }
 
   // ==================== Setup Handler ====================
@@ -2204,9 +2187,7 @@ public:
         digitalWrite(2, ledDisabled ? HIGH : LOW);
         scheduleSaveAllToEEPROM(); // persist LED state across reboots
         String ledMessage = ledDisabled ? "LED disabled (GPIO2 set HIGH)." : "LED enabled (GPIO2 set LOW).";
-        String html = "<html><head><meta http-equiv='refresh' content='2;url=" + setupUrl + "'></head><body>";
-        html += "<h1>Switch Setup</h1><p>" + ledMessage + "</p><p>Redirecting back...</p></body></html>";
-        request->send(200, "text/html", html);
+        redirectSetupWithNotice(request, setupUrl, "", ledMessage);
         return;
       }
 
@@ -2216,9 +2197,7 @@ public:
         newSSID.trim();
         if (newSSID.length() > 0) {
           if (wifiConfig.saveToEEPROM(newSSID, newPassword)) {
-            String html = "<html><head><meta http-equiv='refresh' content='5;url=" + setupUrl + "'></head><body>";
-            html += "<h1>Switch Setup</h1><p>WiFi credentials saved! Restarting...</p></body></html>";
-            request->send(200, "text/html", html);
+            redirectSetupWithNotice(request, setupUrl, "", "WiFi credentials saved! Restarting...");
             delay(500);
             ESP.reset();
             return;
@@ -2324,9 +2303,7 @@ public:
           scheduleSaveAllToEEPROM();
         }
 
-        String html = "<html><head><meta http-equiv='refresh' content='2;url=" + setupUrl + "?bank=1'></head><body>";
-        html += "<h1>Switch Setup</h1><p>" + message + "</p><p>Redirecting back...</p></body></html>";
-        request->send(200, "text/html", html);
+        redirectSetupWithNotice(request, setupUrl, "?bank=1", message);
         return;
       }
 
@@ -2469,64 +2446,35 @@ public:
         message += "Switch settings saved to EEPROM.";
       }
 
-      String returnUrl = setupUrl;
-      if (bank == 0 || bank == 1) {
-        returnUrl += "?bank=" + String(bank);
-      }
-
-      String html = "<html><head><meta http-equiv='refresh' content='2;url=" + returnUrl + "'></head><body>";
-      html += "<h1>Switch Setup</h1><p>" + message + "</p><p>Redirecting back...</p></body></html>";
-      request->send(200, "text/html", html);
+      String querySuffix;
+      if (bank == 0 || bank == 1) querySuffix = "?bank=" + String(bank);
+      redirectSetupWithNotice(request, setupUrl, querySuffix, message);
       return;
     }
 
-    // ---- GET: styled setup page ----
+    // ---- GET: serve static setup pages from LittleFS ----
     LOG_INFO("Serving switch setup page");
     int bank = getRequestedBank(request, false);
 
     // Main page (general settings + links only)
     if (bank < 0) {
-      if (ESP.getFreeHeap() < 6000) {
-        request->send(200, "text/html",
-          "<html><body><h2>Switch Setup</h2><p>Low memory. <a href='" + setupUrl + "'>Reload</a></p></body></html>");
-        return;
-      }
-      AsyncResponseStream *response = request->beginResponseStream("text/html");
-      if (response == nullptr) {
-        request->send(500, "text/plain", "Failed to create response");
-        return;
-      }
-      response->print("<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1.0'><title>Switch Setup</title></head><body>");
-      response->print("<h1>Switch Setup - ");
-      response->print(escapeHtml(GetDeviceName()));
-      response->print("</h1>");
-      response->print("<h2>Pages</h2>");
-      { String csBase = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/customswitch";
-        String dht22Url2 = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/dht22";
-        String dhBase2  = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/dewheater";
-        response->print("<p><a href='"); response->print(csBase); response->print("/0'>Custom Switch 0</a></p>");
-        response->print("<p><a href='"); response->print(csBase); response->print("/1'>Custom Switch 1</a></p>");
-        response->print("<p><a href='"); response->print(dht22Url2); response->print("'>DHT22 Sensors 2-3</a></p>");
-        response->print("<p><a href='"); response->print(dhBase2); response->print("/1'>Dew Heater 1</a></p>");
-        response->print("<p><a href='"); response->print(dhBase2); response->print("/2'>Dew Heater 2</a></p>"); }
-      response->print("<h2>WiFi</h2><form method='POST' action='"); response->print(setupUrl); response->print("'>");
-      response->print("<label>SSID</label><input type='text' name='wifi_ssid' maxlength='31' value='");
-      response->print(escapeHtml(String(wifiConfig.getSSID())));
-      response->print("' required>");
-      response->print("<label>Password</label><input type='password' name='wifi_password' maxlength='63' value='' placeholder='Leave empty to keep current'>");
-      response->print("<p><input type='submit' value='Save WiFi Settings'></p></form>");
-      // ---- LED section ----
-      response->print("<h2>LED</h2><form method='POST' action='"); response->print(setupUrl); response->print("'>");
-      response->print("<input type='hidden' name='led_page' value='1'>");
-      response->print(ledDisabled
-        ? "<label><input type='checkbox' name='led_disable' checked> Disable onboard LED (GPIO2 HIGH)</label>"
-        : "<label><input type='checkbox' name='led_disable'> Disable onboard LED (GPIO2 HIGH)</label>");
-      response->print("<p><input type='submit' value='Save LED Setting'></p></form>");
-      response->print("</body></html>");
-      request->send(response);
+      sendSetupFile(request, "/setup/switch.html");
+      return;
+    }
+    if (bank == 0) {
+      sendSetupFile(request, "/setup/switch-custom-nav.html");
+      return;
+    }
+    if (bank == 1) {
+      sendSetupFile(request, "/setup/switch-dht-nav.html");
+      return;
+    }
+    if (bank == 2) {
+      sendSetupFile(request, "/setup/switch-dew-nav.html");
       return;
     }
 
+#if 0
     if (bank == 2) {
       // Each dew heater now has its own dedicated small-page endpoint
       String dh1 = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/dewheater/1";
@@ -2767,6 +2715,59 @@ public:
       return;
     }
 
+#endif
+  }
+
+  void sendSetupData(AsyncWebServerRequest *request) {
+    DynamicJsonBuffer jsonBuffer(8192);
+    JsonObject &data = jsonBuffer.createObject();
+    data["device_name"] = GetDeviceName();
+    data["wifi_ssid"] = wifiConfig.getSSID();
+    data["led_disabled"] = ledDisabled;
+    JsonArray &switchData = data.createNestedArray("switches");
+    for (int i = 0; i < maxSwitch; ++i) {
+      JsonObject &entry = switchData.createNestedObject();
+      entry["id"] = i;
+      entry["name"] = switches[i].name.c_str();
+      entry["description"] = switches[i].description.c_str();
+      entry["type"] = static_cast<uint8_t>(switches[i].type);
+      entry["value"] = switches[i].value;
+      entry["min"] = switches[i].minValue;
+      entry["max"] = switches[i].maxValue;
+      entry["step"] = switches[i].stepValue;
+      entry["output_pin"] = switches[i].outputPin;
+      entry["temp_input_pin"] = switches[i].tempInputPin;
+      entry["heater_temp_pin"] = switches[i].heaterTempPin;
+      entry["can_write"] = switches[i].canWrite;
+      entry["can_async"] = switches[i].canAsync;
+      entry["pwm"] = switches[i].isPWM;
+      entry["enabled"] = switches[i].enabled;
+      entry["dew_mode"] = static_cast<uint8_t>(switches[i].dewHeaterMode);
+      entry["dew_offset"] = switches[i].dewTargetOffsetC;
+      entry["dew_manual"] = switches[i].dewTargetManualC;
+      entry["heater_offset"] = switches[i].heaterTempOffsetC;
+      entry["dht_offset"] = switches[i].dhtTempOffsetC;
+      entry["heater_sensor_type"] = static_cast<uint8_t>(switches[i].heaterTempSensorType);
+      entry["ntc_series"] = switches[i].ntcSeriesResistorOhm;
+      entry["ntc_r0"] = switches[i].ntcNominalResistanceOhm;
+      entry["ntc_t0"] = switches[i].ntcNominalTemperatureC;
+      entry["ntc_beta"] = switches[i].ntcBeta;
+      entry["safety_min"] = switches[i].safetyMinTempC;
+      entry["safety_max"] = switches[i].safetyMaxTempC;
+      if (dewHeaters[i] != nullptr && dewHeaters[i]->isHeaterTemperatureValid()) {
+        entry["heater_temperature"] = dewHeaters[i]->getHeaterTemperatureC();
+      } else {
+        entry["heater_temperature"] = "n/a";
+      }
+      if (dewHeaters[i] != nullptr && dewHeaters[i]->isSensorValid()) {
+        entry["dew_point"] = dewHeaters[i]->getDewPointC();
+      } else {
+        entry["dew_point"] = "n/a";
+      }
+    }
+    String payload;
+    data.printTo(payload);
+    request->send(200, "application/json", payload);
   }
 };
 

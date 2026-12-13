@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Focuser Setup</title>
+  <link rel="stylesheet" href="/assets/setup.css">
+  <script src="/assets/focuser.js" defer></script>
+</head>
+<body>
+  <main class="container">
+    <h1>Focuser Setup - <span id="device_name">--</span></h1>
+    <p id="load-error" class="error" role="alert" hidden></p>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <section class="info-section">
+      <h2>Current Status</h2>
+      <div class="info-row"><span>Position</span><span id="position_display">--</span></div>
+      <div class="info-row"><span>Temperature</span><span id="temperature_display">--</span></div>
+      <div class="info-row"><span>Temperature Sensor</span><span id="temperature_valid_display">--</span></div>
+      <div class="info-row"><span>Raw Sensor Value</span><span id="raw_temperature_display">--</span></div>
+      <div class="info-row"><span>Temperature Offset</span><span id="temperature_offset_display">--</span></div>
+      <div class="info-row"><span>Temperature Sensor Pin</span><span id="temp_pin_display">--</span></div>
+      <div class="info-row"><span>Max Position</span><span id="max_step_display">--</span></div>
+      <div class="info-row"><span>Step Size</span><span id="step_size_display">--</span></div>
+      <div class="info-row"><span>Onboard LED (GPIO2)</span><span id="led_display">--</span></div>
+      <div class="info-row"><span>Moving</span><span id="moving_display">--</span></div>
+    </section>
+    <section class="info-section">
+      <h2>WiFi Status</h2>
+      <div class="info-row"><span>Mode</span><span id="wifi_mode">--</span></div>
+      <div class="info-row"><span>SSID</span><span id="wifi_ssid_display">--</span></div>
+      <div class="info-row"><span>IP Address</span><span id="wifi_ip">--</span></div>
+      <div class="info-row"><span>Signal</span><span id="wifi_signal">--</span></div>
+      <div class="info-row"><span>Hostname</span><span id="hostname">--</span></div>
+    </section>
+    <section class="info-section">
+      <h2>Stepper Configuration</h2>
+      <div class="info-row"><span>Mode</span><span id="stepper_mode_display">--</span></div>
+      <div class="info-row"><span>Pin 1</span><span id="pin1_display">--</span></div>
+      <div class="info-row"><span>Pin 2</span><span id="pin2_display">--</span></div>
+      <div class="info-row"><span>Pin 3</span><span id="pin3_display">--</span></div>
+      <div class="info-row"><span>Pin 4</span><span id="pin4_display">--</span></div>
+    </section>
+    <section class="form-section">
+      <form method="post">
+        <h2>Onboard LED (GPIO2)</h2>
+        <input type="hidden" name="led_disabled_field" value="1">
+        <label class="checkbox"><input type="checkbox" name="led_disabled" value="1"> Disable onboard LED (GPIO2 HIGH)</label>
+        <p class="help-text">When checked, GPIO2 is driven HIGH so the active-LOW LED stays off. Saved in EEPROM.</p>
+        <input type="submit" value="Save LED Setting">
+      </form>
+    </section>
+    <section class="form-section">
+      <form method="post">
+        <h2>Set Current Position</h2>
+        <label>New Position (steps) <input type="number" name="position" min="0" required></label>
+        <p class="help-text">Useful after manual adjustment or homing.</p>
+        <input type="submit" value="Set Position">
+      </form>
+    </section>
+    <section class="form-section">
+      <form method="post">
+        <h2>Calibrate Temperature Sensor</h2>
+        <label>Temperature Offset (&deg;C) <input type="number" name="tempoffset" step="0.1" required></label>
+        <input type="submit" value="Set Temperature Offset">
+      </form>
+    </section>
+    <section class="form-section">
+      <form method="post">
+        <h2>Temperature Sensor Pin</h2>
+        <label>GPIO Pin (DS18B20 Data) <input type="number" name="temp_pin" min="0" max="16" required></label>
+        <p class="help-text">Sensor bus will be reinitialized immediately.</p>
+        <input type="submit" value="Set Temperature Pin">
+      </form>
+    </section>
+    <section class="form-section">
+      <form method="post">
+        <h2>WiFi Configuration</h2>
+        <label>WiFi SSID <input type="text" name="wifi_ssid" maxlength="31" required></label>
+        <label>WiFi Password <input type="password" name="wifi_password" maxlength="63" placeholder="Enter new password or leave empty"></label>
+        <p class="help-text">Device restarts after saving new WiFi settings.</p>
+        <input type="submit" value="Save WiFi Settings">
+      </form>
+    </section>
+    <section class="form-section">
+      <form method="post">
+        <h2>Stepper Mode Configuration</h2>
+        <label>Stepping Mode
+          <select name="stepper_mode">
+            <option value="0">Full Step (1)</option>
+            <option value="1">Half Step (1/2)</option>
+            <option value="2">Quarter Step (1/4)</option>
+            <option value="3">Eighth Step (1/8)</option>
+            <option value="4">Sixteenth Step (1/16)</option>
+            <option value="5">Full Step 2-Phase</option>
+          </select>
+        </label>
+        <p class="help-text">Higher resolution is smoother but slower.</p>
+        <input type="submit" value="Set Stepper Mode">
+      </form>
+    </section>
+    <section class="form-section">
+      <form method="post">
+        <h2>Stepper Pin Configuration</h2>
+        <label>Pin 1 (GPIO) <input type="number" name="pin1" min="0" max="16" required></label>
+        <label>Pin 2 (GPIO) <input type="number" name="pin2" min="0" max="16" required></label>
+        <label>Pin 3 (GPIO) <input type="number" name="pin3" min="0" max="16" required></label>
+        <label>Pin 4 (GPIO) <input type="number" name="pin4" min="0" max="16" required></label>
+        <p class="help-text">Each pin must be unique and must not conflict with the temperature sensor pin.</p>
+        <input type="submit" value="Save Pin Configuration">
+      </form>
+    </section>
+    <footer><a href="/management/v1/description">Back to Management API</a></footer>
+  </main>
+</body>
+</html>

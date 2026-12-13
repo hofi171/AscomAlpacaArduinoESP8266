@@ -1,6 +1,8 @@
 #ifndef ARDUINO_COVERCALIBRATOR_H
 #define ARDUINO_COVERCALIBRATOR_H
 
+#include <ArduinoJson.h>
+#include "SetupWeb.h"
 #include "alpaca_api/Alpaca_Device_CoverCalibrator.h"
 #ifdef ESP32
   #include <ESP32Servo.h>
@@ -781,91 +783,36 @@ public:
 
       saveSettingsToEEPROM();
 
-      String html = "<html><head><meta http-equiv='refresh' content='2;url=" + baseUrl + redirectPage + "'></head><body>";
-      html += "<h1>Setup Updated</h1><p>" + message + "</p></body></html>";
-      request->send(200, "text/html", html);
+      redirectSetupWithNotice(request, baseUrl, redirectPage, message);
       return;
     }
 
-    // --- GET: Render appropriate page (minimal HTML, synchronous) ---
-    String page = "";
-    if (request->hasParam("page")) page = request->getParam("page")->value();
+    sendSetupFile(request, "/setup/covercalibrator.html");
+  }
 
-    String html = F("<!DOCTYPE html><html><head><title>Cover Calibrator</title></head><body>");
-    html += F("<h1>Cover Calibrator Setup</h1>");
-    html += F("<p><a href='") + baseUrl + F("'>Status</a> | ");
-    html += F("<a href='") + baseUrl + F("?page=gpio'>GPIO</a> | ");
-    html += F("<a href='") + baseUrl + F("?page=duration'>Duration</a> | ");
-    html += F("<a href='") + baseUrl + F("?page=servo'>Servo</a></p>");
-
-    if (page == "gpio") {
-      html += F("<h2>GPIO Configuration</h2>");
-      html += F("<p>Relay Pin: ") + String(relayPin) + F("</p>");
-      html += F("<p>Open Pin / Servo Pin: ") + String(coverOpenPin) + F("</p>");
-      html += F("<p>Close Pin: ") + String(coverClosePin) + F("</p>");
-      html += F("<p>Open Sensor: ") + String(coverOpenSensorPin) + F("</p>");
-      html += F("<p>Close Sensor: ") + String(coverCloseSensorPin) + F("</p>");
-      html += F("<form method='POST' action='") + baseUrl + F("'>");
-      html += F("<label>Relay Pin: <input type='number' name='relay_pin' min='-1' max='16' value='") + String(relayPin) + F("'></label><br>");
-      html += F("<label>Open Pin: <input type='number' name='cover_open_pin' min='-1' max='16' value='") + String(coverOpenPin) + F("'></label><br>");
-      html += F("<label>Close Pin: <input type='number' name='cover_close_pin' min='-1' max='16' value='") + String(coverClosePin) + F("'></label><br>");
-      html += F("<label>Open Sensor: <input type='number' name='cover_open_sensor_pin' min='-1' max='16' value='") + String(coverOpenSensorPin) + F("'></label><br>");
-      html += F("<label>Close Sensor: <input type='number' name='cover_close_sensor_pin' min='-1' max='16' value='") + String(coverCloseSensorPin) + F("'></label><br>");
-      html += F("<input type='hidden' name='page' value='gpio'>");
-      html += F("<button type='submit'>Save</button></form>");
-
-    } else if (page == "duration") {
-      html += F("<h2>Duration Settings</h2>");
-      html += F("<p>Duration: ") + String(coverDuration) + F(" ms</p>");
-      html += F("<p>Relay Inverted: ") + String(relayInverted ? "Yes" : "No") + F("</p>");
-      html += F("<form method='POST' action='") + baseUrl + F("'>");
-      html += F("<label>Duration (ms): <input type='number' name='cover_duration' min='1000' max='300000' value='") + String(coverDuration) + F("'></label><br>");
-      html += F("<label><input type='checkbox' name='relay_inverted' value='1'");
-      html += relayInverted ? F(" checked") : F("");
-      html += F("> Relay Inverted</label><br>");
-      html += F("<input type='hidden' name='relay_inverted_update' value='1'>");
-      html += F("<input type='hidden' name='page' value='duration'>");
-      html += F("<button type='submit'>Save</button></form>");
-
-    } else if (page == "servo") {
-      html += F("<h2>Servo Configuration</h2>");
-      html += F("<p>Use Servo: ") + String(useServo ? "Yes" : "No") + F("</p>");
-      if (useServo) {
-        html += F("<p>Open Angle: ") + String(servoOpenAngle) + F("</p>");
-        html += F("<p>Closed Angle: ") + String(servoClosedAngle) + F("</p>");
-      }
-      html += F("<form method='POST' action='") + baseUrl + F("'>");
-      html += F("<label><input type='checkbox' name='use_servo' value='1'");
-      html += useServo ? F(" checked") : F("");
-      html += F("> Enable Servo</label><br>");
-      html += F("<label>Open Angle: <input type='number' name='servo_open_angle' min='0' max='360' value='") + String(servoOpenAngle) + F("'></label><br>");
-      html += F("<label>Closed Angle: <input type='number' name='servo_closed_angle' min='0' max='360' value='") + String(servoClosedAngle) + F("'></label><br>");
-      html += F("<input type='hidden' name='servo_update' value='1'>");
-      html += F("<input type='hidden' name='page' value='servo'>");
-      html += F("<button type='submit'>Save</button></form>");
-
-    } else {
-      html += F("<h2>Status</h2>");
-      html += F("<p>Cover State: ");
-      switch (coverState) {
-        case COVER_OPEN: html += F("Open"); break;
-        case COVER_CLOSED: html += F("Closed"); break;
-        case COVER_MOVING: html += F("Moving"); break;
-        case COVER_UNKNOWN: html += F("Unknown"); break;
-        default: html += F("Error"); break;
-      }
-      html += F("</p>");
-      html += F("<p>Relay Pin: ") + String(relayPin) + F("</p>");
-      html += F("<p>Open Pin / Servo Pin: ") + String(coverOpenPin) + F("</p>");
-      html += F("<p>Close Pin: ") + String(coverClosePin) + F("</p>");
-      html += F("<p>Duration: ") + String(coverDuration) + F(" ms</p>");
-      html += F("<p>Relay Inverted: ") + String(relayInverted ? "Yes" : "No") + F("</p>");
-      html += F("<p>Servo Enabled: ") + String(useServo ? "Yes" : "No") + F("</p>");
-      html += F("<p>Servo Angles: ") + String(servoOpenAngle) + F(" / ") + String(servoClosedAngle) + F("</p>");
+  void sendSetupData(AsyncWebServerRequest *request) {
+    DynamicJsonBuffer jsonBuffer(512);
+    JsonObject &data = jsonBuffer.createObject();
+    switch (coverState) {
+      case COVER_OPEN: data["cover_state"] = "Open"; break;
+      case COVER_CLOSED: data["cover_state"] = "Closed"; break;
+      case COVER_MOVING: data["cover_state"] = "Moving"; break;
+      case COVER_UNKNOWN: data["cover_state"] = "Unknown"; break;
+      default: data["cover_state"] = "Error"; break;
     }
-
-    html += F("</body></html>");
-    request->send(200, F("text/html"), html);
+    data["relay_pin"] = relayPin;
+    data["cover_open_pin"] = coverOpenPin;
+    data["cover_close_pin"] = coverClosePin;
+    data["cover_open_sensor_pin"] = coverOpenSensorPin;
+    data["cover_close_sensor_pin"] = coverCloseSensorPin;
+    data["cover_duration"] = coverDuration;
+    data["relay_inverted"] = relayInverted;
+    data["use_servo"] = useServo;
+    data["servo_open_angle"] = servoOpenAngle;
+    data["servo_closed_angle"] = servoClosedAngle;
+    String payload;
+    data.printTo(payload);
+    request->send(200, "application/json", payload);
   }
 };
 

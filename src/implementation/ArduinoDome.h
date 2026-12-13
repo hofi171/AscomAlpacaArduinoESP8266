@@ -6,9 +6,12 @@
 #include "ExtendedGPIO.h"
 #include <EEPROM.h>
 #include <ESP8266WiFi.h>
-#include <cstring>
+#include <ArduinoJson.h>
+#include <LittleFS.h>
+#include "SetupWeb.h"
 
 extern WiFiConfig wifiConfig;
+extern bool littleFsReady;
 
 /**
  * @file ArduinoDome.h
@@ -120,56 +123,6 @@ private:
       default: return "Unknown";
     }
   }
-
-  class HtmlResponseWriter {
-    uint8_t *buffer;
-    size_t bufferLength;
-    size_t startOffset;
-    size_t currentOffset;
-    size_t writtenLength;
-
-    void append(const char *text, size_t length) {
-      if (currentOffset < startOffset) {
-        size_t skipped = startOffset - currentOffset;
-        if (skipped >= length) {
-          currentOffset += length;
-          return;
-        }
-        text += skipped;
-        length -= skipped;
-        currentOffset += skipped;
-      }
-
-      size_t copyLength = length;
-      if (copyLength > bufferLength - writtenLength) {
-        copyLength = bufferLength - writtenLength;
-      }
-      if (copyLength > 0) {
-        memcpy(buffer + writtenLength, text, copyLength);
-        writtenLength += copyLength;
-      }
-      currentOffset += length;
-    }
-
-  public:
-    HtmlResponseWriter(uint8_t *output, size_t outputLength, size_t offset)
-        : buffer(output), bufferLength(outputLength), startOffset(offset),
-          currentOffset(0), writtenLength(0) {}
-
-    HtmlResponseWriter& operator+=(const char *text) {
-      append(text, strlen(text));
-      return *this;
-    }
-
-    HtmlResponseWriter& operator+=(const String &text) {
-      append(text.c_str(), text.length());
-      return *this;
-    }
-
-    size_t written() const {
-      return writtenLength;
-    }
-  };
 
   struct DomeSetupSnapshot {
     double homeAzimuth;
@@ -803,6 +756,53 @@ private:
   
 
 public:
+  void sendSetupData(AsyncWebServerRequest *request) {
+    if (!littleFsReady) {
+      request->send(503, "application/json", "{\"error\":\"LittleFS is unavailable\"}");
+      return;
+    }
+
+    DomeSetupSnapshot snapshot(*this);
+    DynamicJsonBuffer jsonBuffer(1024);
+    JsonObject &data = jsonBuffer.createObject();
+    data["home_azimuth"] = snapshot.homeAzimuth;
+    data["park_azimuth"] = snapshot.parkAzimuth;
+    data["park_altitude"] = snapshot.parkAltitude;
+    data["azimuth_speed"] = snapshot.azimuthSpeed;
+    data["altitude_speed"] = snapshot.altitudeSpeed;
+    data["shutter_duration"] = snapshot.shutterDuration;
+    data["azimuth_step_pin"] = snapshot.azimuthStepPin;
+    data["azimuth_dir_pin"] = snapshot.azimuthDirPin;
+    data["azimuth_enable_pin"] = snapshot.azimuthEnablePin;
+    data["shutter_open_drive_pin"] = snapshot.shutterOpenDrivePin;
+    data["shutter_close_drive_pin"] = snapshot.shutterCloseDrivePin;
+    data["shutter_open_sensor_pin"] = snapshot.shutterOpenSensorPin;
+    data["shutter_close_sensor_pin"] = snapshot.shutterCloseSensorPin;
+    data["home_sensor_pin"] = snapshot.homeSensorPin;
+    data["mount_parked_sensor_pin"] = snapshot.mountParkedSensorPin;
+    data["shutter_power_on_pin"] = snapshot.shutterPowerOnPin;
+    data["shutter_direction_pin"] = snapshot.shutterDirectionPin;
+    data["open_drive_low_active"] = snapshot.shutterOpenDriveLowActive;
+    data["close_drive_low_active"] = snapshot.shutterCloseDriveLowActive;
+    data["power_on_low_active"] = snapshot.shutterPowerOnLowActive;
+    data["direction_low_active"] = snapshot.shutterDirectionLowActive;
+    data["open_sensor_low_active"] = snapshot.shutterOpenSensorLowActive;
+    data["close_sensor_low_active"] = snapshot.shutterCloseSensorLowActive;
+    data["home_sensor_low_active"] = snapshot.homeSensorLowActive;
+    data["mount_parked_sensor_low_active"] = snapshot.mountParkedSensorLowActive;
+    data["current_azimuth"] = snapshot.currentAzimuth;
+    data["current_altitude"] = snapshot.currentAltitude;
+    data["slewing"] = snapshot.slewing;
+    data["shutter_status"] = snapshot.shutterStatus;
+    data["mount_parked_sensor_active"] = snapshot.mountParkedSensorActive;
+    data["mcp23017_available"] = snapshot.mcp23017Available;
+    data["wifi_ssid"] = snapshot.wifiSSID;
+
+    String payload;
+    data.printTo(payload);
+    request->send(200, "application/json", payload);
+  }
+
   /**
    * @brief Constructor for ArduinoDome
    * @param devicename Name of the dome device
@@ -1357,181 +1357,12 @@ public:
         }
       }
 
-      String html = "<html><head><meta http-equiv='refresh' content='2;url=" + baseUrl + redirectSuffix + "'></head><body>";
-      html += "<h1>Dome Setup</h1>";
-      html += "<p>" + (message.length() > 0 ? message : String("No changes submitted")) + "</p>";
-      html += "<p>Redirecting back to setup page...</p>";
-      html += "</body></html>";
-      request->send(200, "text/html", html);
+      String notice = message.length() > 0 ? message : String("No changes submitted");
+      redirectSetupWithNotice(request, baseUrl, redirectSuffix, notice);
       return;
     }
 
-    // --- GET --- Render the page in bounded chunks to avoid a full-page heap allocation.
-    String page = "";
-    if (request->hasParam("page")) page = request->getParam("page")->value();
-    DomeSetupSnapshot snapshot(*this);
-
-    AsyncWebServerResponse *response = request->beginChunkedResponse(
-        "text/html",
-        [this, page, baseUrl, snapshot](uint8_t *buffer, size_t bufferLength, size_t index) {
-          HtmlResponseWriter html(buffer, bufferLength, index);
-          renderSetupPage(html, page, baseUrl, snapshot);
-          return html.written();
-        });
-    if (response == nullptr) {
-      LOG_ERROR("Failed to allocate chunked dome setup response");
-      request->send(503, "text/plain", "Insufficient memory to create setup response");
-      return;
-    }
-    request->send(response);
-  }
-
-private:
-  void renderSetupPage(HtmlResponseWriter &html, const String &page, const String &baseUrl,
-                       const DomeSetupSnapshot &snapshot) {
-    html += "<!DOCTYPE html><html><head>";
-    html += "<meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'>";
-    html += "<style>";
-    html += "body{font-family:Arial,sans-serif;margin:20px;background-color:#f0f0f0;}";
-    html += "h1{color:#333;}";
-    html += ".container{max-width:700px;margin:0 auto;background-color:white;padding:20px;border-radius:8px;}";
-    html += ".info-section{background-color:#e8f4f8;padding:15px;border-radius:5px;margin-bottom:20px;}";
-    html += ".form-section{background-color:#f9f9f9;padding:15px;border-radius:5px;margin-bottom:15px;}";
-    html += ".info-row{display:flex;justify-content:space-between;margin:8px 0;}";
-    html += ".info-label{font-weight:bold;color:#555;}";
-    html += ".info-value{color:#0066cc;}";
-    html += "h2{color:#555;font-size:1.2em;margin-top:0;}";
-    html += "label{display:block;margin:10px 0 5px 0;font-weight:bold;}";
-    html += "input[type='number'],input[type='text'],input[type='password']{width:100%;padding:8px;border:1px solid #ddd;border-radius:4px;box-sizing:border-box;}";
-    html += "input[type='submit']{background-color:#0066cc;color:white;padding:10px 20px;border:none;border-radius:4px;cursor:pointer;margin-top:10px;}";
-    html += ".help-text{font-size:0.9em;color:#666;margin-top:5px;}";
-    html += ".nav{margin-bottom:20px;}";
-    html += ".nav a{display:inline-block;margin-right:8px;padding:6px 14px;background-color:#0066cc;color:white;text-decoration:none;border-radius:4px;font-size:0.9em;}";
-    html += ".nav a.active{background-color:#003d7a;}";
-    html += "</style>";
-
-    if      (page == "settings") html += "<title>Dome Settings</title>";
-    else if (page == "gpio")     html += "<title>GPIO Pins</title>";
-    else if (page == "polarity") html += "<title>Output Polarity</title>";
-    else if (page == "sensors")  html += "<title>Sensor Status</title>";
-    else                         html += "<title>Dome Status</title>";
-    html += "</head><body><div class='container'>";
-
-    html += "<h1>Dome Setup</h1>";
-
-    // Nav bar
-    html += "<div class='nav'>";
-    html += "<a href='" + baseUrl + "'";
-    if (page == "") html += " class='active'";
-    html += ">Status</a>";
-    html += "<a href='" + baseUrl + "?page=settings'";
-    if (page == "settings") html += " class='active'";
-    html += ">Settings</a>";
-    html += "<a href='" + baseUrl + "?page=gpio'";
-    if (page == "gpio") html += " class='active'";
-    html += ">GPIO</a>";
-    html += "<a href='" + baseUrl + "?page=polarity'";
-    if (page == "polarity") html += " class='active'";
-    html += ">Polarity</a>";
-    html += "</div>";
-
-    if (page == "settings") {
-      html += "<div class='form-section'><form method='POST' action='" + baseUrl + "?page=settings'>";
-      html += "<h2>Dome Settings</h2>";
-      html += "<label>Home Azimuth (&deg;):</label>";
-      html += "<input type='number' name='home_azimuth' min='0' max='359.99' step='0.01' value='" + String(snapshot.homeAzimuth, 2) + "' required>";
-      html += "<label>Park Azimuth (&deg;):</label>";
-      html += "<input type='number' name='park_azimuth' min='0' max='359.99' step='0.01' value='" + String(snapshot.parkAzimuth, 2) + "' required>";
-      html += "<label>Park Altitude (&deg;):</label>";
-      html += "<input type='number' name='park_altitude' min='0' max='90' step='0.01' value='" + String(snapshot.parkAltitude, 2) + "' required>";
-      html += "<label>Azimuth Speed (&deg;/s):</label>";
-      html += "<input type='number' name='azimuth_speed' min='0.1' max='60' step='0.1' value='" + String(snapshot.azimuthSpeed, 2) + "' required>";
-      html += "<label>Altitude Speed (&deg;/s):</label>";
-      html += "<input type='number' name='altitude_speed' min='0.1' max='30' step='0.1' value='" + String(snapshot.altitudeSpeed, 2) + "' required>";
-      html += "<label>Shutter Duration (ms):</label>";
-      html += "<input type='number' name='shutter_duration' min='1000' max='300000' step='100' value='" + String(snapshot.shutterDuration) + "' required>";
-      html += "<div class='help-text'>Stored in EEPROM</div>";
-      html += "<input type='submit' value='Save'>";
-      html += "</form></div>";
-
-    } else if (page == "gpio") {
-      html += "<div class='form-section'><form method='POST' action='" + baseUrl + "?page=gpio'>";
-      html += "<h2>GPIO Configuration</h2>";
-      html += "<div class='help-text'>Use -1 to disable, valid ESP8266 GPIOs 0-16, or 100-115 for MCP23017 pins. MCP pins cannot drive azimuth step pulses.</div>";
-      html += "<label>Azimuth Step:</label>";
-      html += "<input type='number' name='azimuth_step_pin' min='-1' max='115' value='" + String(snapshot.azimuthStepPin) + "' required>";
-      html += "<label>Azimuth Direction:</label>";
-      html += "<input type='number' name='azimuth_dir_pin' min='-1' max='115' value='" + String(snapshot.azimuthDirPin) + "' required>";
-      html += "<label>Azimuth Enable:</label>";
-      html += "<input type='number' name='azimuth_enable_pin' min='-1' max='115' value='" + String(snapshot.azimuthEnablePin) + "' required>";
-      html += "<label>Shutter Open Drive:</label>";
-      html += "<input type='number' name='shutter_open_drive_pin' min='-1' max='115' value='" + String(snapshot.shutterOpenDrivePin) + "' required>";
-      html += "<label>Shutter Close Drive:</label>";
-      html += "<input type='number' name='shutter_close_drive_pin' min='-1' max='115' value='" + String(snapshot.shutterCloseDrivePin) + "' required>";
-      html += "<label>Open Sensor:</label>";
-      html += "<input type='number' name='shutter_open_sensor_pin' min='-1' max='115' value='" + String(snapshot.shutterOpenSensorPin) + "' required>";
-      html += "<label>Close Sensor:</label>";
-      html += "<input type='number' name='shutter_close_sensor_pin' min='-1' max='115' value='" + String(snapshot.shutterCloseSensorPin) + "' required>";
-      html += "<label>Home Sensor:</label>";
-      html += "<input type='number' name='home_sensor_pin' min='-1' max='115' value='" + String(snapshot.homeSensorPin) + "' required>";
-      html += "<label>Mount Parked Sensor:</label>";
-      html += "<input type='number' name='mount_parked_sensor_pin' min='-1' max='115' value='" + String(snapshot.mountParkedSensorPin) + "' required>";
-      html += "<label>Power-On:</label>";
-      html += "<input type='number' name='shutter_power_on_pin' min='-1' max='115' value='" + String(snapshot.shutterPowerOnPin) + "' required>";
-      html += "<label>Direction:</label>";
-      html += "<input type='number' name='shutter_direction_pin' min='-1' max='115' value='" + String(snapshot.shutterDirectionPin) + "' required>";
-      html += "<input type='submit' value='Save'>";
-      html += "</form></div>";
-
-    } else if (page == "polarity") {
-      html += "<div class='form-section'><form method='POST' action='" + baseUrl + "?page=polarity'>";
-      html += "<h2>Output Polarity</h2>";
-      html += "<label><input type='checkbox' name='open_drive_low_active' value='1'" + String(snapshot.shutterOpenDriveLowActive ? " checked" : "") + "> Open Drive LOW active</label>";
-      html += "<label><input type='checkbox' name='close_drive_low_active' value='1'" + String(snapshot.shutterCloseDriveLowActive ? " checked" : "") + "> Close Drive LOW active</label>";
-      html += "<label><input type='checkbox' name='power_on_low_active' value='1'" + String(snapshot.shutterPowerOnLowActive ? " checked" : "") + "> Power-On LOW active</label>";
-      html += "<label><input type='checkbox' name='direction_low_active' value='1'" + String(snapshot.shutterDirectionLowActive ? " checked" : "") + "> Direction LOW=open</label>";
-      html += "<label><input type='checkbox' name='open_sensor_low_active' value='1'" + String(snapshot.shutterOpenSensorLowActive ? " checked" : "") + "> Open Sensor LOW=open</label>";
-      html += "<label><input type='checkbox' name='close_sensor_low_active' value='1'" + String(snapshot.shutterCloseSensorLowActive ? " checked" : "") + "> Close Sensor LOW=closed</label>";
-      html += "<label><input type='checkbox' name='home_sensor_low_active' value='1'" + String(snapshot.homeSensorLowActive ? " checked" : "") + "> Home Sensor LOW=home</label>";
-      html += "<label><input type='checkbox' name='mount_parked_sensor_low_active' value='1'" + String(snapshot.mountParkedSensorLowActive ? " checked" : "") + "> Mount Parked Sensor LOW=parked</label>";
-      html += "<input type='hidden' name='polarity_update' value='1'>";
-      html += "<input type='submit' value='Save'>";
-      html += "</form></div>";
-
-    } else {
-      // Default status page - keep simple
-      html += "<div class='info-section'><h2>Current Status</h2>";
-      html += "<div class='info-row'><span class='info-label'>Azimuth:</span><span>" + String(snapshot.currentAzimuth, 2) + "&deg;</span></div>";
-      html += "<div class='info-row'><span class='info-label'>Altitude:</span><span>" + String(snapshot.currentAltitude, 2) + "&deg;</span></div>";
-      html += "<div class='info-row'><span class='info-label'>Slewing:</span><span>" + String(snapshot.slewing ? "Yes" : "No") + "</span></div>";
-      html += "<div class='info-row'><span class='info-label'>Shutter:</span><span>" + String(snapshot.shutterStatus) + "</span></div>";
-      html += "<div class='info-row'><span class='info-label'>Mount Parked Sensor:</span><span>" + String(snapshot.mountParkedSensorPin < 0 ? "Disabled" : (snapshot.mountParkedSensorActive ? "Active" : "Inactive")) + "</span></div>";
-      html += "<div class='info-row'><span class='info-label'>MCP23017:</span><span>" + String(snapshot.mcp23017Available ? "Connected" : "Disconnected") + "</span></div>";
-      html += "</div>";
-
-      html += "<div class='form-section'><form method='POST' action='" + baseUrl + "'>";
-      html += "<h2>Set Current Position</h2>";
-      html += "<label>Azimuth (&deg;):</label>";
-      html += "<input type='number' name='current_azimuth' min='0' max='359.99' step='0.01' value='" + String(snapshot.currentAzimuth, 2) + "' required>";
-      html += "<label>Altitude (&deg;):</label>";
-      html += "<input type='number' name='current_altitude' min='0' max='90' step='0.01' value='" + String(snapshot.currentAltitude, 2) + "' required>";
-      html += "<input type='submit' value='Set Position'>";
-      html += "</form></div>";
-
-      html += "<div class='form-section'><form method='POST' action='" + baseUrl + "'>";
-      html += "<h2>WiFi</h2>";
-      html += "<label>SSID:</label>";
-      html += "<input type='text' name='wifi_ssid' maxlength='31' value='" + String(snapshot.wifiSSID) + "' required>";
-      html += "<label>Password:</label>";
-      html += "<input type='password' name='wifi_password' maxlength='63' placeholder='Leave empty to keep current'>";
-      html += "<div class='help-text'>Device will restart after saving.</div>";
-      html += "<input type='submit' value='Save WiFi'>";
-      html += "</form></div>";
-    }
-
-    html += "<p style='text-align:center;color:#888;font-size:0.9em;margin-top:30px;'>";
-    html += "<a href='/management/v1/description' style='color:#0066cc;text-decoration:none;'>Back to API</a>";
-    html += "</p></div></body></html>";
+    sendSetupFile(request, "/setup/dome.html");
   }
 
 public:
