@@ -3,16 +3,25 @@ Ascom Alpaca Libary for Arduino/ESP8266
 
 ## Setup web assets
 
-The setup pages for the Dome, Safety Monitor, Cover Calibrator, Focuser, and Switch (including the Dew Heater diagnostics page) are stored under `data/setup/`; their styles and scripts are under `data/assets/`. The ESP8266 serves these files from LittleFS. Pages request JSON status data separately and poll it every three seconds. Existing form POST handlers still validate and persist configuration.
+The setup pages for the Dome, Safety Monitor, Cover Calibrator, Focuser, and Switch (including the Dew Heater diagnostics page) are stored under `data/setup/`; their styles and scripts are under `data/assets/`. Keep these resources in the project's `data/` directory so PlatformIO includes them in the LittleFS image. The ESP8266 serves the files from LittleFS. Pages request JSON status data separately and poll it every three seconds. Existing form POST handlers still validate and persist configuration.
 
-After changing web assets, upload the LittleFS image as well as the firmware:
+### Uploading web resources
 
-```text
-pio run -e d1_mini -t uploadfs
-pio run -e d1_mini -t upload
+Connect the ESP8266 over USB and, from the project directory, upload the LittleFS filesystem image:
+
+```powershell
+pio run -e d1_mini -t uploadfs --upload-port COM3
 ```
 
-If PowerShell does not recognize `pio`, use the PlatformIO executable directly (replace `COM3` with the board's serial port):
+Replace `COM3` with the board's serial port. This command builds the filesystem image from `data/` and writes it to LittleFS on the board. To build the image without uploading it, run `pio run -e d1_mini -t buildfs`.
+
+Uploading firmware does **not** upload or update the web resources. After changing files in `data/`, run the `uploadfs` command again. Firmware changes are uploaded separately:
+
+```powershell
+pio run -e d1_mini -t upload --upload-port COM3
+```
+
+If PowerShell does not recognize `pio`, invoke the PlatformIO executable directly (replace `COM3` with the board's serial port):
 
 ```powershell
 & "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -e d1_mini -t uploadfs --upload-port COM3
