@@ -3,6 +3,7 @@
 
 #include "alpaca_api/Alpaca_Device_Dome.h"
 #include "WiFi_Config.h"
+#include "ExtendedGPIO.h"
 #include <EEPROM.h>
 #include <ESP8266WiFi.h>
 #include <utility>
@@ -237,8 +238,21 @@ private:
     return true;
   }
 
+  void pinMode(int pin, uint8_t mode) {
+    extendedPinMode(pin, mode);
+  }
+
+  void digitalWrite(int pin, uint8_t value) {
+    extendedDigitalWrite(pin, value);
+  }
+
+  int digitalRead(int pin) {
+    return extendedDigitalRead(pin);
+  }
+
   bool isValidPinOrDisabled(int pin) {
     if (pin == -1) return true;
+    if (isMCP23017Pin(pin)) return true;
     if (pin < 0 || pin > 16) return false;
     if (pin >= 6 && pin <= 11) return false; // GPIO 6-11 are connected to the SPI flash chip
     return true;
@@ -265,6 +279,8 @@ private:
                                 int newMountParkedSensorPin,
                                 int newShutterPowerOnPin,
                                 int newShutterDirectionPin) {
+                  if (isMCP23017Pin(newAzimuthStepPin)) return false;
+
     if (!isValidPinOrDisabled(newAzimuthStepPin) ||
         !isValidPinOrDisabled(newAzimuthDirPin) ||
         !isValidPinOrDisabled(newAzimuthEnablePin) ||
@@ -1397,29 +1413,29 @@ public:
     } else if (page == "gpio") {
       html += "<div class='form-section'><form method='POST' action='" + baseUrl + "?page=gpio'>";
       html += "<h2>GPIO Configuration</h2>";
+      html += "<div class='help-text'>Use -1 to disable, valid ESP8266 GPIOs 0-16, or 100-115 for MCP23017 pins. MCP pins cannot drive azimuth step pulses.</div>";
       html += "<label>Azimuth Step:</label>";
-      html += "<input type='number' name='azimuth_step_pin' min='-1' max='16' value='" + String(azimuthStepPin) + "' required>";
+      html += "<input type='number' name='azimuth_step_pin' min='-1' max='115' value='" + String(azimuthStepPin) + "' required>";
       html += "<label>Azimuth Direction:</label>";
-      html += "<input type='number' name='azimuth_dir_pin' min='-1' max='16' value='" + String(azimuthDirPin) + "' required>";
+      html += "<input type='number' name='azimuth_dir_pin' min='-1' max='115' value='" + String(azimuthDirPin) + "' required>";
       html += "<label>Azimuth Enable:</label>";
-      html += "<input type='number' name='azimuth_enable_pin' min='-1' max='16' value='" + String(azimuthEnablePin) + "' required>";
+      html += "<input type='number' name='azimuth_enable_pin' min='-1' max='115' value='" + String(azimuthEnablePin) + "' required>";
       html += "<label>Shutter Open Drive:</label>";
-      html += "<input type='number' name='shutter_open_drive_pin' min='-1' max='16' value='" + String(shutterOpenDrivePin) + "' required>";
+      html += "<input type='number' name='shutter_open_drive_pin' min='-1' max='115' value='" + String(shutterOpenDrivePin) + "' required>";
       html += "<label>Shutter Close Drive:</label>";
-      html += "<input type='number' name='shutter_close_drive_pin' min='-1' max='16' value='" + String(shutterCloseDrivePin) + "' required>";
+      html += "<input type='number' name='shutter_close_drive_pin' min='-1' max='115' value='" + String(shutterCloseDrivePin) + "' required>";
       html += "<label>Open Sensor:</label>";
-      html += "<input type='number' name='shutter_open_sensor_pin' min='-1' max='16' value='" + String(shutterOpenSensorPin) + "' required>";
+      html += "<input type='number' name='shutter_open_sensor_pin' min='-1' max='115' value='" + String(shutterOpenSensorPin) + "' required>";
       html += "<label>Close Sensor:</label>";
-      html += "<input type='number' name='shutter_close_sensor_pin' min='-1' max='16' value='" + String(shutterCloseSensorPin) + "' required>";
+      html += "<input type='number' name='shutter_close_sensor_pin' min='-1' max='115' value='" + String(shutterCloseSensorPin) + "' required>";
       html += "<label>Home Sensor:</label>";
-      html += "<input type='number' name='home_sensor_pin' min='-1' max='16' value='" + String(homeSensorPin) + "' required>";
+      html += "<input type='number' name='home_sensor_pin' min='-1' max='115' value='" + String(homeSensorPin) + "' required>";
       html += "<label>Mount Parked Sensor:</label>";
-      html += "<input type='number' name='mount_parked_sensor_pin' min='-1' max='16' value='" + String(mountParkedSensorPin) + "' required>";
+      html += "<input type='number' name='mount_parked_sensor_pin' min='-1' max='115' value='" + String(mountParkedSensorPin) + "' required>";
       html += "<label>Power-On:</label>";
-      html += "<input type='number' name='shutter_power_on_pin' min='-1' max='16' value='" + String(shutterPowerOnPin) + "' required>";
+      html += "<input type='number' name='shutter_power_on_pin' min='-1' max='115' value='" + String(shutterPowerOnPin) + "' required>";
       html += "<label>Direction:</label>";
-      html += "<input type='number' name='shutter_direction_pin' min='-1' max='16' value='" + String(shutterDirectionPin) + "' required>";
-      html += "<div class='help-text'>Use -1 to disable</div>";
+      html += "<input type='number' name='shutter_direction_pin' min='-1' max='115' value='" + String(shutterDirectionPin) + "' required>";
       html += "<input type='submit' value='Save'>";
       html += "</form></div>";
 
