@@ -17,6 +17,7 @@
 #include "DebugLog.h"
 #include "ESP32DebugData.h"
 #include "ESP32DebugDataWeb.h"
+#include "ExtendedGPIO.h"
 
 #include "alpaca_api/Alpaca_Errors.h"
 #include "alpaca_api/Alpaca_Management.h"
@@ -41,6 +42,7 @@ const char *password;
 const char *hostname = HOSTNAME;
 
 AsyncWebServer server(80); // default HTTP port for Alpaca API is 80
+ExtendedGPIO extendedGPIO;
 
 AlpacaManagement *management = new AlpacaManagement();
 AlpacaDiscovery *discovery = nullptr; // Will be initialized after WiFi connection
@@ -73,6 +75,13 @@ void setup()
   LOG_INFO("Pin mode set for LED pin %d", ledPin);
   Serial.begin(115200);
   EEPROM.begin(2048);
+
+  // GPIO4/GPIO5 
+  if (extendedGPIO.begin(4, 5)) {
+    LOG_INFO("MCP23017 initialized at I2C address 0x20");
+  } else {
+    LOG_WARN("MCP23017 not found at I2C address 0x20; expander pins are unavailable");
+  }
   
   // Load WiFi credentials from EEPROM (if available)
   String wifiSSID;
@@ -247,6 +256,13 @@ void setup()
 
 void loop(void)
 {
+  static unsigned long lastMcpStatusLogMs = 0;
+  unsigned long currentTimeMs = millis();
+  if (currentTimeMs - lastMcpStatusLogMs >= 10000UL) {
+    lastMcpStatusLogMs = currentTimeMs;
+    LOG_INFO("MCP23017 status: %s", extendedGPIO.isAvailable() ? "Connected" : "Disconnected");
+  }
+
   // ### DEVICE TYPE ARDUINO FOCUSER DEVICE ###
   #ifdef IS_ALPACA_FOCUSER_DEVICE
   if (focuser != nullptr)
