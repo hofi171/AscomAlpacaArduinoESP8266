@@ -1,6 +1,7 @@
 (() => {
   const root = window.location.pathname.replace(/\/setup$/, "");
   const error = document.getElementById("load-error");
+  let formDirty = false;
   const notice = new URLSearchParams(window.location.search).get("notice");
   if (notice) {
     const output = document.getElementById("notice");
@@ -22,17 +23,19 @@
   });
   document.querySelectorAll("form").forEach((form) => {
     form.action = window.location.pathname;
+    form.addEventListener("input", () => { formDirty = true; });
+    form.addEventListener("change", () => { formDirty = true; });
   });
 
   async function refresh() {
     try {
-      const response = await fetch("/api/ui/switch/data", { cache: "no-store" });
+      const response = await fetch("/api/ui/switch/status", { cache: "no-store" });
       if (!response.ok) throw new Error(`Status request failed (${response.status})`);
       const data = await response.json();
       document.getElementById("device_name").textContent = data.device_name;
       const ssid = document.querySelector("[name=wifi_ssid]");
-      if (document.activeElement !== ssid) ssid.value = data.wifi_ssid;
-      document.querySelector("[name=led_disable]").checked = Boolean(data.led_disabled);
+      if (!formDirty && document.activeElement !== ssid) ssid.value = data.wifi_ssid;
+      if (!formDirty) document.querySelector("[name=led_disable]").checked = Boolean(data.led_disabled);
       error.hidden = true;
     } catch (exception) {
       error.textContent = `Unable to load Switch data: ${exception.message}`;

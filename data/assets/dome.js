@@ -7,6 +7,7 @@
   const formAction = window.location.pathname;
   const notice = document.getElementById("notice");
   const loadError = document.getElementById("load-error");
+  let formDirty = false;
 
   document.querySelectorAll("[data-page]").forEach((section) => {
     section.hidden = section.dataset.page !== page;
@@ -18,6 +19,8 @@
   });
   document.querySelectorAll("form").forEach((form) => {
     form.action = formAction + (page ? `?page=${encodeURIComponent(page)}` : "");
+    form.addEventListener("input", () => { formDirty = true; });
+    form.addEventListener("change", () => { formDirty = true; });
   });
   if (requestedPage !== page) window.history.replaceState(null, "", window.location.pathname);
 
@@ -39,14 +42,16 @@
       if (!response.ok) throw new Error(`Status request failed (${response.status})`);
       const data = await response.json();
 
-      document.querySelectorAll("form [name]").forEach((input) => {
-        if (document.activeElement === input || input.name === "wifi_password") return;
-        if (input.type === "checkbox") {
-          input.checked = Boolean(data[input.name]);
-        } else if (Object.prototype.hasOwnProperty.call(data, input.name)) {
-          input.value = data[input.name];
-        }
-      });
+      if (!formDirty) {
+        document.querySelectorAll("form [name]").forEach((input) => {
+          if (document.activeElement === input || input.name === "wifi_password") return;
+          if (input.type === "checkbox") {
+            input.checked = Boolean(data[input.name]);
+          } else if (Object.prototype.hasOwnProperty.call(data, input.name)) {
+            input.value = data[input.name];
+          }
+        });
+      }
 
       setText("current_azimuth_display", `${Number(data.current_azimuth).toFixed(2)}°`);
       setText("current_altitude_display", `${Number(data.current_altitude).toFixed(2)}°`);

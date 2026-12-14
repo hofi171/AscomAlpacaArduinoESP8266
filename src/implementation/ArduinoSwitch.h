@@ -2718,14 +2718,57 @@ public:
 #endif
   }
 
+  void sendSetupStatus(AsyncWebServerRequest *request) {
+    DynamicJsonBuffer jsonBuffer(256);
+    JsonObject &data = jsonBuffer.createObject();
+    data["device_name"] = GetDeviceName();
+    data["wifi_ssid"] = wifiConfig.getSSID();
+    data["led_disabled"] = ledDisabled;
+    String payload;
+    data.printTo(payload);
+    request->send(200, "application/json", payload);
+  }
+
   void sendSetupData(AsyncWebServerRequest *request) {
-    DynamicJsonBuffer jsonBuffer(8192);
+    uint32_t selectedSwitchMask = 0;
+    int selectedSwitchCount = 0;
+    bool hasSwitchFilter = request->hasParam("id") || request->hasParam("ids");
+    if (hasSwitchFilter) {
+      String requestedIds = request->hasParam("ids")
+          ? request->getParam("ids")->value()
+          : request->getParam("id")->value();
+      unsigned int tokenStart = 0;
+      while (tokenStart < requestedIds.length()) {
+        int separator = requestedIds.indexOf(',', tokenStart);
+        String token = separator < 0
+            ? requestedIds.substring(tokenStart)
+            : requestedIds.substring(tokenStart, separator);
+        int switchId = token.toInt();
+        if (token.length() == 0 || String(switchId) != token || switchId >= 32 || !isValidSwitchId(switchId)) {
+          request->send(400, "application/json", "{\"error\":\"Invalid switch ID\"}");
+          return;
+        }
+        uint32_t switchBit = 1UL << switchId;
+        if ((selectedSwitchMask & switchBit) == 0) {
+          selectedSwitchMask |= switchBit;
+          ++selectedSwitchCount;
+        }
+        if (separator < 0) break;
+        tokenStart = separator + 1;
+      }
+      if (selectedSwitchCount == 0 || requestedIds.endsWith(",")) {
+        request->send(400, "application/json", "{\"error\":\"Invalid switch ID\"}");
+        return;
+      }
+    }
+    DynamicJsonBuffer jsonBuffer(!hasSwitchFilter ? 8192 : selectedSwitchCount == 1 ? 1536 : 4096);
     JsonObject &data = jsonBuffer.createObject();
     data["device_name"] = GetDeviceName();
     data["wifi_ssid"] = wifiConfig.getSSID();
     data["led_disabled"] = ledDisabled;
     JsonArray &switchData = data.createNestedArray("switches");
     for (int i = 0; i < maxSwitch; ++i) {
+      if (hasSwitchFilter && (selectedSwitchMask & (1UL << i)) == 0) continue;
       JsonObject &entry = switchData.createNestedObject();
       entry["id"] = i;
       entry["name"] = switches[i].name.c_str();

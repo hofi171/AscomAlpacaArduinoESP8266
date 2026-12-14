@@ -6,7 +6,11 @@
   document.getElementById("slot").textContent = slot;
   document.getElementById("switch_map").textContent =
     `Switch ${switchId} controls the heater; switch ${switchId + 2} reports heater temperature.`;
-  document.querySelector("form").action = window.location.pathname;
+  const form = document.querySelector("form");
+  let formDirty = false;
+  form.addEventListener("input", () => { formDirty = true; });
+  form.addEventListener("change", () => { formDirty = true; });
+  form.action = window.location.pathname;
   document.querySelectorAll("[data-link]").forEach((anchor) => {
     anchor.href = anchor.dataset.link === "home" ? `${root}/setup` : `${root}/setup?bank=2`;
   });
@@ -19,7 +23,7 @@
   const error = document.getElementById("load-error");
   async function refresh() {
     try {
-      const response = await fetch("/api/ui/switch/data", { cache: "no-store" });
+      const response = await fetch(`/api/ui/switch/data?id=${switchId}`, { cache: "no-store" });
       if (!response.ok) throw new Error(`Status request failed (${response.status})`);
       const data = await response.json();
       const sw = data.switches.find((entry) => entry.id === switchId);
@@ -43,7 +47,7 @@
       };
       Object.entries(values).forEach(([name, value]) => {
         const input = document.querySelector(`[name="${name}"]`);
-        if (document.activeElement !== input) input.value = value;
+        if (!formDirty && document.activeElement !== input) input.value = value;
       });
       document.getElementById("heater_temperature").value = sw.heater_temperature;
       document.getElementById("dew_point").value = sw.dew_point;

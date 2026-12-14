@@ -3,6 +3,7 @@
   const pageNames = ["", "gpio", "duration", "servo"];
   const page = pageNames.includes(requestedPage) ? requestedPage : "";
   const error = document.getElementById("load-error");
+  let formDirty = false;
   document.querySelectorAll("[data-page]").forEach((section) => {
     section.hidden = section.dataset.page !== page;
   });
@@ -14,6 +15,8 @@
   const suffix = page ? `?page=${encodeURIComponent(page)}` : "";
   document.querySelectorAll("form").forEach((form) => {
     form.action = window.location.pathname + suffix;
+    form.addEventListener("input", () => { formDirty = true; });
+    form.addEventListener("change", () => { formDirty = true; });
   });
   document.querySelectorAll("[name=page]").forEach((input) => {
     input.value = page;
@@ -32,12 +35,14 @@
       const response = await fetch("/api/ui/covercalibrator/data", { cache: "no-store" });
       if (!response.ok) throw new Error(`Status request failed (${response.status})`);
       const data = await response.json();
-      document.querySelectorAll("form [name]").forEach((input) => {
-        if (document.activeElement === input || input.name === "page" ||
-            input.name === "relay_inverted_update" || input.name === "servo_update") return;
-        if (input.type === "checkbox") input.checked = Boolean(data[input.name]);
-        else if (Object.prototype.hasOwnProperty.call(data, input.name)) input.value = data[input.name];
-      });
+      if (!formDirty) {
+        document.querySelectorAll("form [name]").forEach((input) => {
+          if (document.activeElement === input || input.name === "page" ||
+              input.name === "relay_inverted_update" || input.name === "servo_update") return;
+          if (input.type === "checkbox") input.checked = Boolean(data[input.name]);
+          else if (Object.prototype.hasOwnProperty.call(data, input.name)) input.value = data[input.name];
+        });
+      }
       document.getElementById("cover_state").textContent = data.cover_state;
       document.getElementById("relay_pin_display").textContent = data.relay_pin;
       document.getElementById("cover_open_pin_display").textContent = data.cover_open_pin;

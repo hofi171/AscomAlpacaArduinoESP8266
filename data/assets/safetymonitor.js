@@ -7,7 +7,11 @@
       .replace(/<[^>]*>/g, "");
     document.getElementById("notice").hidden = false;
   }
-  document.querySelector("form").action = window.location.pathname;
+  const form = document.querySelector("form");
+  let formDirty = false;
+  form.addEventListener("input", () => { formDirty = true; });
+  form.addEventListener("change", () => { formDirty = true; });
+  form.action = window.location.pathname;
 
   const showStatus = (id, safe) => {
     const element = document.getElementById(id);
@@ -23,7 +27,7 @@
       document.getElementById("device_name").textContent = data.device_name;
       document.getElementById("pin_display").textContent = `pin ${data.sensor_pin}`;
       const input = document.querySelector("[name=sensor_pin]");
-      if (document.activeElement !== input) input.value = data.sensor_pin;
+      if (!formDirty && document.activeElement !== input) input.value = data.sensor_pin;
       showStatus("overall_status", data.overall_safe);
       showStatus("weather_status", data.weather_safe);
       showStatus("power_status", data.power_safe);

@@ -3,6 +3,10 @@
   const match = window.location.pathname.match(/\/customswitch\/(\d+)$/);
   const id = match ? Number(match[1]) : -1;
   const error = document.getElementById("load-error");
+  const form = document.querySelector("form");
+  let formDirty = false;
+  form.addEventListener("input", () => { formDirty = true; });
+  form.addEventListener("change", () => { formDirty = true; });
   document.getElementById("switch_id").textContent = id;
   document.querySelectorAll("[data-link]").forEach((anchor) => {
     anchor.href = anchor.dataset.link === "home" ? `${root}/setup` : `${root}/setup?bank=0`;
@@ -30,25 +34,27 @@
 
   async function refresh() {
     try {
-      const response = await fetch("/api/ui/switch/data", { cache: "no-store" });
+      const response = await fetch(`/api/ui/switch/data?id=${id}`, { cache: "no-store" });
       if (!response.ok) throw new Error(`Status request failed (${response.status})`);
       const data = await response.json();
       const sw = data.switches.find((entry) => entry.id === id);
       if (!sw) throw new Error("Switch data is unavailable");
       document.getElementById("switch_state").textContent = sw.value > 0 ? "ON" : "OFF";
-      document.querySelectorAll("[data-name]").forEach((input) => {
-        const key = input.dataset.name;
-        const valueKey = {
-          swname_: "name", swdesc_: "description", swtype_: "type", swmin_: "min",
-          swmax_: "max", swstep_: "step", swval_: "value", swpin_: "output_pin",
-          swtempin_: "temp_input_pin", swheatertemp_: "heater_temp_pin",
-          swrw_: "can_write", swasync_: "can_async", swpwm_: "pwm"
-        }[key];
-        if (document.activeElement === input || !valueKey) return;
-        if (input.type === "checkbox") input.checked = Boolean(sw[valueKey]);
-        else input.value = sw[valueKey];
-      });
-      typeSelect.dispatchEvent(new Event("change"));
+      if (!formDirty) {
+        document.querySelectorAll("[data-name]").forEach((input) => {
+          const key = input.dataset.name;
+          const valueKey = {
+            swname_: "name", swdesc_: "description", swtype_: "type", swmin_: "min",
+            swmax_: "max", swstep_: "step", swval_: "value", swpin_: "output_pin",
+            swtempin_: "temp_input_pin", swheatertemp_: "heater_temp_pin",
+            swrw_: "can_write", swasync_: "can_async", swpwm_: "pwm"
+          }[key];
+          if (!valueKey) return;
+          if (input.type === "checkbox") input.checked = Boolean(sw[valueKey]);
+          else input.value = sw[valueKey];
+        });
+        typeSelect.dispatchEvent(new Event("change"));
+      }
       error.hidden = true;
     } catch (exception) {
       error.textContent = `Unable to load switch data: ${exception.message}`;
