@@ -33,6 +33,9 @@
       if (!response.ok) throw new Error(`Status request failed (${response.status})`);
       const data = await response.json();
       document.getElementById("device_name").textContent = data.device_name;
+      document.querySelectorAll("[data-dew-heaters]").forEach((element) => {
+        element.hidden = !data.dew_heaters_enabled;
+      });
       const ssid = document.querySelector("[name=wifi_ssid]");
       if (!formDirty && document.activeElement !== ssid) ssid.value = data.wifi_ssid;
       if (!formDirty) document.querySelector("[name=led_disable]").checked = Boolean(data.led_disabled);

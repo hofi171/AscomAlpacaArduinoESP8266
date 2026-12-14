@@ -107,6 +107,7 @@ struct SwitchEEPROMData {
 class ArduinoSwitch : public AlpacaDeviceSwitch {
 private:
   int maxSwitch;                    // Number of switches
+  bool dewHeatersEnabled;           // Enables the two reserved dew-heater profiles
   SwitchData* switches;             // Array of switch data
   DewHeater** dewHeaters;           // Optional helper per switch for sensor-backed modes
   uint32_t pendingRecreateMask;     // Bitmask of switches requiring DewHeater recreation
@@ -395,7 +396,14 @@ private:
       } else {
         switches[i].type = SwitchType::Default;
       }
+      bool savedAsDewHeater = switches[i].type == SwitchType::DewHeater;
+      if (!dewHeatersEnabled && switches[i].type != SwitchType::Default) {
+        // Existing reserved sensor and heater slots become ordinary custom switches.
+        switches[i].type = SwitchType::Default;
+        switches[i].canWrite = true;
+      }
       switches[i].dewHeaterMode = ((d.flags & 0x40) != 0) ? DewHeaterMode::Manual : DewHeaterMode::Automatic;
+      if (!dewHeatersEnabled) switches[i].dewHeaterMode = DewHeaterMode::Automatic;
       switches[i].outputPin = (d.outputPin == 0xFF) ? -1 : (int)d.outputPin;
       switches[i].tempInputPin = (d.tempInputPin == 0xFF) ? -1 : (int)d.tempInputPin;
       switches[i].heaterTempPin = (d.heaterTempPin == 0xFF) ? -1 : (int)d.heaterTempPin;
@@ -403,6 +411,12 @@ private:
       switches[i].minValue  = (double)d.minValue;
       switches[i].maxValue  = (double)d.maxValue;
       switches[i].stepValue = (double)d.stepValue;
+      if (!dewHeatersEnabled && savedAsDewHeater) {
+        switches[i].minValue = 0.0;
+        switches[i].maxValue = 1.0;
+        switches[i].stepValue = 1.0;
+        switches[i].value = 0.0;
+      }
       switches[i].dewTargetOffsetC = (double)d.dewTargetOffsetC;
       switches[i].dewTargetManualC = (double)d.dewTargetManualC;
       switches[i].heaterTempOffsetC = (double)d.heaterTempOffsetC;
@@ -446,15 +460,16 @@ private:
       digitalWrite(2, HIGH); 
       LOG_INFO("LED disabled, pin mode set for LED pin 2");
     }
-    // Safety temperature limits for dew heater slots
-    for (int slot = 1; slot <= 2; slot++) {
-      int si = getDewHeaterSwitchIndexFromSlot(slot);
-      if (!isValidSwitchId(si)) continue;
-      float sMin = 0.0f, sMax = 50.0f;
-      EEPROM.get(EEPROM_DH_SAFETY_ADDR + (slot - 1) * 2 * sizeof(float), sMin);
-      EEPROM.get(EEPROM_DH_SAFETY_ADDR + (slot - 1) * 2 * sizeof(float) + sizeof(float), sMax);
-      if (sMin > -50.0f && sMin < 200.0f) switches[si].safetyMinTempC = (double)sMin;
-      if (sMax > -50.0f && sMax < 200.0f) switches[si].safetyMaxTempC = (double)sMax;
+    if (dewHeatersEnabled) {
+      for (int slot = 1; slot <= 2; slot++) {
+        int si = getDewHeaterSwitchIndexFromSlot(slot);
+        if (!isValidSwitchId(si)) continue;
+        float sMin = 0.0f, sMax = 50.0f;
+        EEPROM.get(EEPROM_DH_SAFETY_ADDR + (slot - 1) * 2 * sizeof(float), sMin);
+        EEPROM.get(EEPROM_DH_SAFETY_ADDR + (slot - 1) * 2 * sizeof(float) + sizeof(float), sMax);
+        if (sMin > -50.0f && sMin < 200.0f) switches[si].safetyMinTempC = (double)sMin;
+        if (sMax > -50.0f && sMax < 200.0f) switches[si].safetyMaxTempC = (double)sMax;
+      }
     }
     LOG_INFO("Switch configuration loaded from EEPROM");
   }
@@ -500,14 +515,15 @@ private:
     }
     // LED disable flag
     EEPROM.put(EEPROM_LED_ADDR, (uint8_t)(ledDisabled ? 0xAB : 0x00));
-    // Safety temperature limits for dew heater slots
-    for (int slot = 1; slot <= 2; slot++) {
-      int si = getDewHeaterSwitchIndexFromSlot(slot);
-      if (!isValidSwitchId(si)) continue;
-      float sMin = (float)switches[si].safetyMinTempC;
-      float sMax = (float)switches[si].safetyMaxTempC;
-      EEPROM.put(EEPROM_DH_SAFETY_ADDR + (slot - 1) * 2 * sizeof(float), sMin);
-      EEPROM.put(EEPROM_DH_SAFETY_ADDR + (slot - 1) * 2 * sizeof(float) + sizeof(float), sMax);
+    if (dewHeatersEnabled) {
+      for (int slot = 1; slot <= 2; slot++) {
+        int si = getDewHeaterSwitchIndexFromSlot(slot);
+        if (!isValidSwitchId(si)) continue;
+        float sMin = (float)switches[si].safetyMinTempC;
+        float sMax = (float)switches[si].safetyMaxTempC;
+        EEPROM.put(EEPROM_DH_SAFETY_ADDR + (slot - 1) * 2 * sizeof(float), sMin);
+        EEPROM.put(EEPROM_DH_SAFETY_ADDR + (slot - 1) * 2 * sizeof(float) + sizeof(float), sMax);
+      }
     }
     EEPROM.commit();
     LOG_INFO("Switch configuration saved to EEPROM");
@@ -555,6 +571,8 @@ private:
   }
 
   void enforceReservedSwitchRoles() {
+    if (!dewHeatersEnabled) return;
+
     if (maxSwitch > 2) {
       switches[2].name = "Ambient Temp.";
       switches[2].description = "Ambient Temperature";
@@ -926,12 +944,14 @@ public:
    * @param devicenumber Device number for Alpaca API
    * @param description Human-readable description
    * @param server Reference to AsyncWebServer
-   * @param num_switches Number of switches to manage (default: 8)
+   * @param num_switches Number of switches to manage
+   * @param enableDewHeaters Enables the two reserved dew-heater profiles
    */
   ArduinoSwitch(String devicename, int devicenumber, String description, 
-           AsyncWebServer &server, int num_switches = 11)
+           AsyncWebServer &server, int num_switches = 11, bool enableDewHeaters = false)
     : AlpacaDeviceSwitch(devicename, devicenumber, description, server),
       maxSwitch(num_switches),
+      dewHeatersEnabled(enableDewHeaters),
       pendingRecreateMask(0),
       pendingSaveAllEeprom(false),
       ledDisabled(false),
@@ -978,6 +998,7 @@ public:
       dewHeaters[i] = nullptr;
     }
 
+    if (dewHeatersEnabled) {
     // Requested default profiles
     // Switch 2: ambient temperature
     if (maxSwitch > 2) {
@@ -1178,48 +1199,51 @@ public:
       switches[10].maxValue = 100.0;
       switches[10].stepValue = 0.1;
     }
+    }
     
     LOG_DEBUG("ArduinoSwitch created with " + String(maxSwitch) + " switches");
 
     // Load persisted configuration from EEPROM (overwrites defaults where saved)
     loadFromEEPROM();
     enforceReservedSwitchRoles();
-    for (int i = 2; i <= 10 && i < maxSwitch; i++) {
-      scheduleRecreateDewHeater(i);
+    if (dewHeatersEnabled) {
+      for (int i = 2; i <= 10 && i < maxSwitch; i++) {
+        scheduleRecreateDewHeater(i);
+      }
     }
     // Force immediate heater creation so sensors are ready before first Alpaca API call
     processDeferredMaintenance();
 
     // Register dedicated per-slot dew heater setup endpoints so each page is small
-    String dhBase = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/dewheater";
-    server.on((dhBase + "/1").c_str(), HTTP_GET,
-      [this](AsyncWebServerRequest *r){ this->dewHeaterSlotGetHandler(1, r); });
-    server.on((dhBase + "/1").c_str(), HTTP_POST,
-      [this](AsyncWebServerRequest *r){ this->dewHeaterSlotPostHandler(1, r); });
-    server.on((dhBase + "/2").c_str(), HTTP_GET,
-      [this](AsyncWebServerRequest *r){ this->dewHeaterSlotGetHandler(2, r); });
-    server.on((dhBase + "/2").c_str(), HTTP_POST,
-      [this](AsyncWebServerRequest *r){ this->dewHeaterSlotPostHandler(2, r); });
-    server.on((dhBase + "/debug").c_str(), HTTP_GET,
-      [this](AsyncWebServerRequest *r){ this->dewHeaterDebugGetHandler(r); });
+    if (dewHeatersEnabled) {
+      String dhBase = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/dewheater";
+      server.on((dhBase + "/1").c_str(), HTTP_GET,
+        [this](AsyncWebServerRequest *r){ this->dewHeaterSlotGetHandler(1, r); });
+      server.on((dhBase + "/1").c_str(), HTTP_POST,
+        [this](AsyncWebServerRequest *r){ this->dewHeaterSlotPostHandler(1, r); });
+      server.on((dhBase + "/2").c_str(), HTTP_GET,
+        [this](AsyncWebServerRequest *r){ this->dewHeaterSlotGetHandler(2, r); });
+      server.on((dhBase + "/2").c_str(), HTTP_POST,
+        [this](AsyncWebServerRequest *r){ this->dewHeaterSlotPostHandler(2, r); });
+      server.on((dhBase + "/debug").c_str(), HTTP_GET,
+        [this](AsyncWebServerRequest *r){ this->dewHeaterDebugGetHandler(r); });
 
-    // Dedicated DHT22 sensor setup endpoint
-    String dht22Base = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/dht22";
-    server.on(dht22Base.c_str(), HTTP_GET,
-      [this](AsyncWebServerRequest *r){ this->dht22GetHandler(r); });
-    server.on(dht22Base.c_str(), HTTP_POST,
-      [this](AsyncWebServerRequest *r){ this->dht22PostHandler(r); });
+      String dht22Base = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/dht22";
+      server.on(dht22Base.c_str(), HTTP_GET,
+        [this](AsyncWebServerRequest *r){ this->dht22GetHandler(r); });
+      server.on(dht22Base.c_str(), HTTP_POST,
+        [this](AsyncWebServerRequest *r){ this->dht22PostHandler(r); });
+    }
 
-    // Dedicated custom switch setup endpoints (switch 0 and 1)
+    // Register a setup endpoint for every switch.
     String csBase = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/customswitch";
-    server.on((csBase + "/0").c_str(), HTTP_GET,
-      [this](AsyncWebServerRequest *r){ this->customSwitchGetHandler(0, r); });
-    server.on((csBase + "/0").c_str(), HTTP_POST,
-      [this](AsyncWebServerRequest *r){ this->customSwitchPostHandler(0, r); });
-    server.on((csBase + "/1").c_str(), HTTP_GET,
-      [this](AsyncWebServerRequest *r){ this->customSwitchGetHandler(1, r); });
-    server.on((csBase + "/1").c_str(), HTTP_POST,
-      [this](AsyncWebServerRequest *r){ this->customSwitchPostHandler(1, r); });
+    int customSwitchCount = dewHeatersEnabled ? (maxSwitch < 2 ? maxSwitch : 2) : maxSwitch;
+    for (int i = 0; i < customSwitchCount; i++) {
+      server.on((csBase + "/" + String(i)).c_str(), HTTP_GET,
+        [this, i](AsyncWebServerRequest *r){ this->customSwitchGetHandler(i, r); });
+      server.on((csBase + "/" + String(i)).c_str(), HTTP_POST,
+        [this, i](AsyncWebServerRequest *r){ this->customSwitchPostHandler(i, r); });
+    }
   }
   
   virtual ~ArduinoSwitch() {
@@ -1632,6 +1656,10 @@ public:
 
   /** Dedicated GET handler for a single dew heater slot (1 or 2). */
   void dewHeaterSlotGetHandler(int slot, AsyncWebServerRequest *request) {
+    if (!dewHeatersEnabled) {
+      request->send(404, "text/plain", "Dew heaters are disabled");
+      return;
+    }
     enforceReservedSwitchRoles();
     int i = getDewHeaterSwitchIndexFromSlot(slot);
 
@@ -1794,6 +1822,10 @@ public:
 
   /** Dedicated POST handler for a single dew heater slot (1 or 2). */
   void dewHeaterSlotPostHandler(int slot, AsyncWebServerRequest *request) {
+    if (!dewHeatersEnabled) {
+      request->send(404, "text/plain", "Dew heaters are disabled");
+      return;
+    }
     enforceReservedSwitchRoles();
     int i = getDewHeaterSwitchIndexFromSlot(slot);
     int tempSwitchIdx = getDewHeaterTempSwitchIndexFromSlot(slot);
@@ -1900,6 +1932,10 @@ public:
 
   /** GET /setup/v1/switch/{n}/dht22 — dedicated small page for ambient sensor setup. */
   void dht22GetHandler(AsyncWebServerRequest *request) {
+    if (!dewHeatersEnabled) {
+      request->send(404, "text/plain", "Dew heaters are disabled");
+      return;
+    }
     enforceReservedSwitchRoles();
     sendSetupFile(request, "/setup/switch-dht22.html");
     return;
@@ -1949,6 +1985,10 @@ public:
 
   /** POST /setup/v1/switch/{n}/dht22 — save ambient sensor settings. */
   void dht22PostHandler(AsyncWebServerRequest *request) {
+    if (!dewHeatersEnabled) {
+      request->send(404, "text/plain", "Dew heaters are disabled");
+      return;
+    }
     enforceReservedSwitchRoles();
     String selfUrl = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/dht22";
     bool anyChange = false;
@@ -2212,6 +2252,10 @@ public:
       // --- Dew heater POST is now handled by dedicated /dewheater/{slot} endpoints ---
       // Legacy dh_slot param: redirect to the appropriate dedicated endpoint
       if (request->hasParam("dh_slot", true)) {
+        if (!dewHeatersEnabled) {
+          request->send(404, "text/plain", "Dew heaters are disabled");
+          return;
+        }
         int slot = request->getParam("dh_slot", true)->value().toInt();
         if (slot < 1 || slot > 2) slot = 1;
         String redirect = "/setup/v1/switch/" + String(GetDeviceNumber()) + "/dewheater/" + String(slot);
@@ -2220,7 +2264,8 @@ public:
       }
 
       // --- Dedicated DHT22 sensor configuration page (switches 2-3) ---
-      if (request->hasParam("dht22_page", true) || request->hasParam("dth_page", true)) {
+      if (dewHeatersEnabled &&
+          (request->hasParam("dht22_page", true) || request->hasParam("dth_page", true))) {
         bool anyDthPayload = false;
         for (int i = 2; i <= 3 && i < maxSwitch; i++) {
           bool switchHasPayload = false;
@@ -2462,14 +2507,41 @@ public:
       return;
     }
     if (bank == 0) {
-      sendSetupFile(request, "/setup/switch-custom-nav.html");
+      AsyncResponseStream *response = request->beginResponseStream("text/html");
+      if (response == nullptr) {
+        request->send(500, "text/plain", "Failed to create response");
+        return;
+      }
+      response->print("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Custom Switch Setup</title><link rel='stylesheet' href='/assets/setup.css'></head><body><main class='container'><h1>Custom Switch Setup</h1>");
+      int customSwitchCount = dewHeatersEnabled ? (maxSwitch < 2 ? maxSwitch : 2) : maxSwitch;
+      for (int i = 0; i < customSwitchCount; i++) {
+        response->print("<p><a href='/setup/v1/switch/");
+        response->print(GetDeviceNumber());
+        response->print("/customswitch/");
+        response->print(i);
+        response->print("'>Configure Custom Switch ");
+        response->print(i);
+        response->print("</a></p>");
+      }
+      response->print("<p><a href='");
+      response->print(setupUrl);
+      response->print("'>Back to Main Setup</a></p></main></body></html>");
+      request->send(response);
       return;
     }
     if (bank == 1) {
+      if (!dewHeatersEnabled) {
+        request->send(404, "text/plain", "Dew heaters are disabled");
+        return;
+      }
       sendSetupFile(request, "/setup/switch-dht-nav.html");
       return;
     }
     if (bank == 2) {
+      if (!dewHeatersEnabled) {
+        request->send(404, "text/plain", "Dew heaters are disabled");
+        return;
+      }
       sendSetupFile(request, "/setup/switch-dew-nav.html");
       return;
     }
@@ -2724,6 +2796,7 @@ public:
     data["device_name"] = GetDeviceName();
     data["wifi_ssid"] = wifiConfig.getSSID();
     data["led_disabled"] = ledDisabled;
+    data["dew_heaters_enabled"] = dewHeatersEnabled;
     String payload;
     data.printTo(payload);
     request->send(200, "application/json", payload);
