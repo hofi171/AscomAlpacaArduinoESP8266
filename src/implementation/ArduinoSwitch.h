@@ -5,6 +5,7 @@
 #include "ESP32DebugData.h"
 #include "DewHeater.h"
 #include "WiFi_Config.h"
+#include "ExtendedGPIO.h"
 #include <ESP8266WiFi.h>
 #include <EEPROM.h>
 #include <string>
@@ -33,7 +34,8 @@ enum class SwitchType : uint8_t {
   DHT22Humidity = 3,
   DS18B20Temp = 4,
   DHT22DewPoint = 5,
-  DewHeaterOutputPct = 6
+  DewHeaterOutputPct = 6,
+  DigitalInput = 7
 };
 
 enum class DewHeaterMode : uint8_t {
@@ -127,14 +129,16 @@ private:
   ClientEntry   _clients[MAX_TRACKED_CLIENTS];
   int           _clientCount;  // entries in use
 
-  // EEPROM address map (bytes 0-148 are used by AplacaDevice / WiFiConfig)
-  static const int      EEPROM_SW_MAGIC_ADDR = 149;
-  static const int      EEPROM_SW_DATA_ADDR  = 151;
+  // Dedicated EEPROM block; keep clear of device settings below address 512.
+  static const int      EEPROM_SW_MAGIC_ADDR = 512;
+  static const int      EEPROM_SW_DATA_ADDR  = 514;
   static const uint16_t EEPROM_SW_MAGIC_VAL  = 0xA5CF;
   static const int      EEPROM_SW_MAX        = 11;    // max switches stored
   static const int      EEPROM_SW_ENTRY_SIZE = sizeof(SwitchEEPROMData);
   static const int      EEPROM_LED_ADDR      = EEPROM_SW_DATA_ADDR + EEPROM_SW_MAX * EEPROM_SW_ENTRY_SIZE; // 1 byte: 0xAB=disabled
   static const int      EEPROM_DH_SAFETY_ADDR = EEPROM_LED_ADDR + 1; // 4 floats: slot1_min, slot1_max, slot2_min, slot2_max (16 bytes)
+  static_assert(EEPROM_DH_SAFETY_ADDR + 4 * sizeof(float) <= 2048,
+                "Switch EEPROM block exceeds the allocated EEPROM size");
   
   bool usesDewHeaterHelper(SwitchType type) const {
     return type == SwitchType::DewHeater ||
@@ -370,6 +374,41 @@ private:
     }
   }
 
+  bool isValidStoredText(const char *text, size_t length) const {
+    if (text == nullptr) return false;
+
+    size_t index = 0;
+    while (index < length && text[index] != '\0') {
+      uint8_t lead = (uint8_t)text[index++];
+      if (lead < 0x20 || lead == 0x7F) return false;
+      if (lead < 0x80) continue;
+
+      size_t continuationCount;
+      if (lead >= 0xC2 && lead <= 0xDF) {
+        continuationCount = 1;
+      } else if (lead >= 0xE0 && lead <= 0xEF) {
+        continuationCount = 2;
+      } else if (lead >= 0xF0 && lead <= 0xF4) {
+        continuationCount = 3;
+      } else {
+        return false;
+      }
+      if (index + continuationCount > length) return false;
+
+      uint8_t second = (uint8_t)text[index];
+      if ((second & 0xC0) != 0x80 ||
+          (lead == 0xE0 && second < 0xA0) ||
+          (lead == 0xED && second > 0x9F) ||
+          (lead == 0xF0 && second < 0x90) ||
+          (lead == 0xF4 && second > 0x8F)) return false;
+
+      for (size_t continuation = 0; continuation < continuationCount; continuation++) {
+        if (((uint8_t)text[index++] & 0xC0) != 0x80) return false;
+      }
+    }
+    return true;
+  }
+
   // ---- EEPROM helpers ----
 
   void loadFromEEPROM() {
@@ -384,24 +423,36 @@ private:
       EEPROM.get(EEPROM_SW_DATA_ADDR + i * EEPROM_SW_ENTRY_SIZE, d);
       d.name[15]        = '\0';
       d.description[20] = '\0';
+      if (d.name[0] == '\0' ||
+          !isValidStoredText(d.name, sizeof(d.name)) ||
+          !isValidStoredText(d.description, sizeof(d.description))) {
+        LOG_WARN("Ignoring invalid switch EEPROM entry %d", i);
+        continue;
+      }
       if (d.name[0]        != '\0') switches[i].name        = d.name;
       if (d.description[0] != '\0') switches[i].description = d.description;
       switches[i].canWrite  = (d.flags & 0x01) != 0;
       switches[i].canAsync  = (d.flags & 0x02) != 0;
       switches[i].isPWM     = (d.flags & 0x04) != 0;
-      switches[i].enabled   = false; // Always start disabled at boot — state is not persisted
       uint8_t typeBits = (d.flags >> 3) & 0x07;
-      if (typeBits <= (uint8_t)SwitchType::DewHeaterOutputPct) {
+      if (typeBits <= (uint8_t)SwitchType::DigitalInput) {
         switches[i].type = (SwitchType)typeBits;
       } else {
         switches[i].type = SwitchType::Default;
       }
       bool savedAsDewHeater = switches[i].type == SwitchType::DewHeater;
-      if (!dewHeatersEnabled && switches[i].type != SwitchType::Default) {
+      if (!dewHeatersEnabled && switches[i].type != SwitchType::Default &&
+          switches[i].type != SwitchType::DigitalInput) {
         // Existing reserved sensor and heater slots become ordinary custom switches.
         switches[i].type = SwitchType::Default;
         switches[i].canWrite = true;
       }
+      if (switches[i].type == SwitchType::DigitalInput) {
+        switches[i].canWrite = false;
+        switches[i].canAsync = false;
+        switches[i].isPWM = false;
+      }
+      switches[i].enabled   = false; // Always start disabled at boot — state is not persisted
       switches[i].dewHeaterMode = ((d.flags & 0x40) != 0) ? DewHeaterMode::Manual : DewHeaterMode::Automatic;
       if (!dewHeatersEnabled) switches[i].dewHeaterMode = DewHeaterMode::Automatic;
       switches[i].outputPin = (d.outputPin == 0xFF) ? -1 : (int)d.outputPin;
@@ -437,9 +488,9 @@ private:
       if (switches[i].ntcSupplyVoltage <= 0.0) switches[i].ntcSupplyVoltage = 3.3;
       if (switches[i].ntcAdcReferenceVoltage <= 0.0) switches[i].ntcAdcReferenceVoltage = 3.3;
       if (switches[i].outputPin >= 0) {
-        pinMode(switches[i].outputPin, OUTPUT);
-        LOG_INFO("Pin mode set for output pin %d", switches[i].outputPin);
-        applyOutput(i);
+        configureSwitchPinMode(i);
+        LOG_INFO("Pin mode set for switch pin %d", switches[i].outputPin);
+        if (switches[i].type != SwitchType::DigitalInput) applyOutput(i);
       }
       if (switches[i].tempInputPin >= 0) {
         pinMode(switches[i].tempInputPin, INPUT);
@@ -766,6 +817,8 @@ private:
         return "Temp Input GPIO = DHT22/AM2302 data pin. Current Value is read-only calculated dew point in °C.";
       case SwitchType::DewHeaterOutputPct:
         return "Read-only live heater output in %.";
+      case SwitchType::DigitalInput:
+        return "Read-only digital input. Set GPIO Output Pin to a native GPIO (0-16) or MCP23017 pin (100-115). LOW reports Min Value; HIGH reports Max Value.";
       case SwitchType::Default:
       default:
         return "GPIO Pin controls the output. Current Value is the switch value. Sensor GPIO fields are optional and unused in default mode.";
@@ -780,6 +833,24 @@ private:
   bool isValidSwitchId(int id) const {
     return (id >= 0 && id < maxSwitch);
   }
+
+  bool isSupportedSwitchPin(int pin) const {
+    return (pin >= 0 && pin <= 16) || isMCP23017Pin(pin);
+  }
+
+  void configureSwitchPinMode(int id) {
+    if (!isValidSwitchId(id) || switches[id].outputPin < 0) return;
+    extendedPinMode(switches[id].outputPin,
+                    switches[id].type == SwitchType::DigitalInput ? INPUT : OUTPUT);
+  }
+
+  void refreshDigitalInputState(int id) {
+    if (!isValidSwitchId(id) || switches[id].type != SwitchType::DigitalInput ||
+        switches[id].outputPin < 0) return;
+    switches[id].value = extendedDigitalRead(switches[id].outputPin) == HIGH
+                           ? switches[id].maxValue
+                           : switches[id].minValue;
+  }
   
   /**
    * @brief Apply physical output based on switch state
@@ -789,7 +860,7 @@ private:
     if (!isValidSwitchId(id)) return;
     
     SwitchData& sw = switches[id];
-    if (sw.outputPin < 0) return;
+    if (sw.outputPin < 0 || sw.type == SwitchType::DigitalInput) return;
 
     if (sw.type == SwitchType::DewHeater) {
       if (dewHeaters[id] == nullptr) {
@@ -816,6 +887,10 @@ private:
     }
     
     if (sw.isPWM) {
+      if (isMCP23017Pin(sw.outputPin)) {
+        LOG_ERROR("PWM is not supported on MCP23017 pin %d", sw.outputPin);
+        return;
+      }
       // PWM output (analog value)
       int pwmValue = (int)map((long)(sw.value * 100), 
                                (long)(sw.minValue * 100), 
@@ -826,7 +901,7 @@ private:
     } else {
       // Digital output (boolean)
       bool state = (sw.value > 0.0);
-      digitalWrite(sw.outputPin, state ? HIGH : LOW);
+      extendedDigitalWrite(sw.outputPin, state ? HIGH : LOW);
       LOG_DEBUG("Switch " + String(id) + " digital output: " + (state ? "HIGH" : "LOW"));
     }
   }
@@ -944,13 +1019,13 @@ public:
    * @param devicenumber Device number for Alpaca API
    * @param description Human-readable description
    * @param server Reference to AsyncWebServer
-   * @param num_switches Number of switches to manage
+   * @param num_switches Number of switches to manage (capped at 8 when dew heaters are disabled)
    * @param enableDewHeaters Enables the two reserved dew-heater profiles
    */
   ArduinoSwitch(String devicename, int devicenumber, String description, 
            AsyncWebServer &server, int num_switches = 11, bool enableDewHeaters = false)
     : AlpacaDeviceSwitch(devicename, devicenumber, description, server),
-      maxSwitch(num_switches),
+      maxSwitch(!enableDewHeaters && num_switches > 8 ? 8 : num_switches),
       dewHeatersEnabled(enableDewHeaters),
       pendingRecreateMask(0),
       pendingSaveAllEeprom(false),
@@ -1352,6 +1427,7 @@ public:
    */
   bool GetSwitch(int switchNumber) override {
     if (!isValidSwitchId(switchNumber)) return false;
+    refreshDigitalInputState(switchNumber);
     if (switches[switchNumber].type == SwitchType::DewHeater) {
       return switches[switchNumber].enabled;
     }
@@ -1375,7 +1451,11 @@ public:
    */
   std::string GetSwitchName(int switchNumber) override {
     if (!isValidSwitchId(switchNumber)) return "Invalid";
-    return switches[switchNumber].name;
+    const std::string &name = switches[switchNumber].name;
+    if (!isValidStoredText(name.c_str(), name.size())) {
+      return std::string("Custom Switch") + std::to_string(switchNumber);
+    }
+    return name;
   }
   
   /**
@@ -1392,6 +1472,7 @@ public:
 
   double GetSwitchValue(int switchNumber) override {
     if (!isValidSwitchId(switchNumber)) return 0.0;
+    refreshDigitalInputState(switchNumber);
     if (usesDewHeaterHelper(switches[switchNumber].type)) {
       refreshSwitchSensorState(switchNumber);
     }
@@ -1530,6 +1611,7 @@ public:
    */
   void SetSwitchName(int switchNumber, const std::string& name) override {
     if (!isValidSwitchId(switchNumber)) return;
+    if (!isValidStoredText(name.c_str(), name.size())) return;
     switches[switchNumber].name = name;
     LOG_DEBUG("Switch " + String(switchNumber) + " name set to: " + name.c_str());
   }
@@ -1580,6 +1662,7 @@ public:
    */
   double getSwitchValue(int switchNumber) {
     if (!isValidSwitchId(switchNumber)) return 0.0;
+    refreshDigitalInputState(switchNumber);
     if (usesDewHeaterHelper(switches[switchNumber].type)) {
       refreshSwitchSensorState(switchNumber);
     }
@@ -1596,6 +1679,7 @@ public:
    */
   bool getSwitchState(int switchNumber) {
     if (!isValidSwitchId(switchNumber)) return false;
+    refreshDigitalInputState(switchNumber);
     if (switches[switchNumber].type == SwitchType::DewHeater) {
       return switches[switchNumber].enabled;
     }
@@ -1607,6 +1691,7 @@ public:
     enforceReservedSwitchRoles();
     processDeferredMaintenance();
     for (int i = 0; i < maxSwitch; i++) {
+      refreshDigitalInputState(i);
       refreshSwitchSensorState(i);
     }
   }
@@ -2096,8 +2181,8 @@ public:
       response->print("'"); if (!switches[idx].canWrite) response->print(" readonly"); response->print(">");
     }
 
-    response->print("<label>GPIO Output Pin (-1 = none)</label><input type='number' name='swpin_"); response->print(idx);
-    response->print("' value='"); response->print(switches[idx].outputPin); response->print("' min='-1' max='16'>");
+    response->print("<label>GPIO/MCP Digital Output Pin (-1 = none; 100-115 = MCP23017)</label><input type='number' name='swpin_"); response->print(idx);
+    response->print("' value='"); response->print(switches[idx].outputPin); response->print("' min='-1' max='115'>");
     response->print("<label>Temp Input GPIO (DHT22 data pin)</label><input type='number' name='swtempin_"); response->print(idx);
     response->print("' value='"); response->print(switches[idx].tempInputPin); response->print("' min='-1' max='16'>");
     response->print("<label>Heater Temp GPIO (DS18B20/NTC; 17=A0)</label><input type='number' name='swheatertemp_"); response->print(idx);
@@ -2108,6 +2193,7 @@ public:
     response->print("<label><input type='checkbox' name='swasync_"); response->print(idx); response->print("'"); response->print(switches[idx].canAsync  ? " checked" : ""); response->print("> Async</label>");
     response->print("<label><input type='checkbox' name='swpwm_");   response->print(idx); response->print("'"); response->print(switches[idx].isPWM     ? " checked" : ""); response->print("> PWM output</label>");
     response->print("</div>");
+    response->print("<p class='help-text'>MCP23017 pins support digital I/O only; PWM requires native GPIO 0-16.</p>");
     response->print("</div>");
     response->print("<p><input type='submit' value='Save Switch "); response->print(idx); response->print("'></p></form>");
 
@@ -2133,10 +2219,18 @@ public:
     if (!isValidSwitchId(idx)) { request->send(400, "text/plain", "Invalid switch index"); return; }
 
     String si = String(idx);
+    int requestedPin = switches[idx].outputPin;
+    if (request->hasParam("swpin_" + si, true)) {
+      requestedPin = request->getParam("swpin_" + si, true)->value().toInt();
+    }
+    if (request->hasParam("swpwm_" + si, true) && isMCP23017Pin(requestedPin)) {
+      redirectSetupWithNotice(request, selfUrl, "", "PWM requires native GPIO 0-16; MCP23017 pins are digital only.");
+      return;
+    }
     bool changed = false;
     if (request->hasParam("swname_" + si, true)) {
       String v = request->getParam("swname_" + si, true)->value(); v.trim();
-      if (v.length() > 0) { switches[idx].name = v.c_str(); changed = true; }
+      if (v.length() > 0 && isValidStoredText(v.c_str(), v.length())) { switches[idx].name = v.c_str(); changed = true; }
     }
     if (request->hasParam("swdesc_" + si, true)) {
       String v = request->getParam("swdesc_" + si, true)->value(); v.trim();
@@ -2144,7 +2238,7 @@ public:
     }
     if (request->hasParam("swtype_" + si, true)) {
       int t = request->getParam("swtype_" + si, true)->value().toInt();
-      if (t < (int)SwitchType::Default || t > (int)SwitchType::DewHeaterOutputPct) t = (int)SwitchType::Default;
+      if (t < (int)SwitchType::Default || t > (int)SwitchType::DigitalInput) t = (int)SwitchType::Default;
       if (t == (int)SwitchType::DewHeater) t = (int)SwitchType::Default; // DewHeater reserved for slots 4-5
       switches[idx].type = (SwitchType)t; changed = true;
     }
@@ -2159,13 +2253,11 @@ public:
     }
     if (request->hasParam("swpin_" + si, true)) {
       int pin = request->getParam("swpin_" + si, true)->value().toInt();
-      if (pin < 0 || pin > 16) pin = -1;
+      if (pin != -1 && !isSupportedSwitchPin(pin)) pin = -1;
       if (pin != switches[idx].outputPin) {
         switches[idx].outputPin = pin;
-        if (pin >= 0) { 
-          pinMode(pin, OUTPUT); 
-          LOG_INFO("Pin mode set for output pin %d", pin);
-          applyOutput(idx); }
+        configureSwitchPinMode(idx);
+        LOG_INFO("Pin mode set for switch pin %d", pin);
       }
       changed = true;
     }
@@ -2195,6 +2287,13 @@ public:
       switches[idx].canWrite = request->hasParam("swrw_"    + si, true);
       switches[idx].canAsync = request->hasParam("swasync_" + si, true);
       switches[idx].isPWM    = request->hasParam("swpwm_"   + si, true);
+      if (switches[idx].type == SwitchType::DigitalInput) {
+        switches[idx].canWrite = false;
+        switches[idx].canAsync = false;
+        switches[idx].isPWM = false;
+      }
+      configureSwitchPinMode(idx);
+      refreshDigitalInputState(idx);
       scheduleRecreateDewHeater(idx);
       applyOutput(idx);
       scheduleSaveAllToEEPROM();
@@ -2372,7 +2471,7 @@ public:
           anySwitchPayload = true;
           switchHasPayload = true;
           String v = request->getParam(nm, true)->value(); v.trim();
-          if (v.length() > 0) switches[i].name = v.c_str();
+          if (isValidStoredText(v.c_str(), v.length())) switches[i].name = v.c_str();
         }
         // Description
         String ds = "swdesc_" + String(i);
@@ -2388,7 +2487,7 @@ public:
           anySwitchPayload = true;
           switchHasPayload = true;
           int typeInt = request->getParam(tp, true)->value().toInt();
-          if (typeInt < (int)SwitchType::Default || typeInt > (int)SwitchType::DewHeaterOutputPct) {
+          if (typeInt < (int)SwitchType::Default || typeInt > (int)SwitchType::DigitalInput) {
             typeInt = (int)SwitchType::Default;
           }
           // Switches 0-4 are reserved as regular switches; DewHeater is only for dedicated slots 5-7
@@ -2434,12 +2533,12 @@ public:
           anySwitchPayload = true;
           switchHasPayload = true;
           int pin = request->getParam(pn, true)->value().toInt();
-          if (pin < 0 || pin > 16) pin = -1;
+          if (pin != -1 && !isSupportedSwitchPin(pin)) pin = -1;
           if (pin != switches[i].outputPin) {
             switches[i].outputPin = pin;
             if (pin >= 0) {
-              pinMode(pin, OUTPUT);
-              LOG_INFO("Pin mode set for output pin %d at switch %d", pin, i);
+              configureSwitchPinMode(i);
+              LOG_INFO("Pin mode set for switch pin %d at switch %d", pin, i);
               applyOutput(i);
             }
           }
@@ -2480,6 +2579,13 @@ public:
           switches[i].canWrite  = request->hasParam("swrw_"    + String(i), true);
           switches[i].canAsync  = request->hasParam("swasync_" + String(i), true);
           switches[i].isPWM     = request->hasParam("swpwm_"   + String(i), true);
+          if (switches[i].type == SwitchType::DigitalInput) {
+            switches[i].canWrite = false;
+            switches[i].canAsync = false;
+            switches[i].isPWM = false;
+          }
+          configureSwitchPinMode(i);
+          refreshDigitalInputState(i);
           scheduleRecreateDewHeater(i);
           applyOutput(i);
         }
@@ -2797,6 +2903,7 @@ public:
     data["wifi_ssid"] = wifiConfig.getSSID();
     data["led_disabled"] = ledDisabled;
     data["dew_heaters_enabled"] = dewHeatersEnabled;
+    data["custom_switch_count"] = dewHeatersEnabled ? (maxSwitch < 2 ? maxSwitch : 2) : maxSwitch;
     String payload;
     data.printTo(payload);
     request->send(200, "application/json", payload);

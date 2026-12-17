@@ -2,6 +2,7 @@
   const root = window.location.pathname.replace(/\/setup$/, "");
   const error = document.getElementById("load-error");
   let formDirty = false;
+  let renderedCustomSwitchCount = -1;
   const notice = new URLSearchParams(window.location.search).get("notice");
   if (notice) {
     const output = document.getElementById("notice");
@@ -10,8 +11,6 @@
   }
   document.querySelectorAll("[data-link]").forEach((anchor) => {
     const targets = {
-      custom0: `${root}/customswitch/0`,
-      custom1: `${root}/customswitch/1`,
       dht22: `${root}/dht22`,
       dew1: `${root}/dewheater/1`,
       dew2: `${root}/dewheater/2`,
@@ -33,6 +32,19 @@
       if (!response.ok) throw new Error(`Status request failed (${response.status})`);
       const data = await response.json();
       document.getElementById("device_name").textContent = data.device_name;
+      if (renderedCustomSwitchCount !== data.custom_switch_count) {
+        const customSwitchLinks = document.getElementById("custom-switch-links");
+        customSwitchLinks.replaceChildren();
+        for (let id = 0; id < data.custom_switch_count; id++) {
+          const paragraph = document.createElement("p");
+          const link = document.createElement("a");
+          link.href = `${root}/customswitch/${id}`;
+          link.textContent = `Custom Switch ${id}`;
+          paragraph.appendChild(link);
+          customSwitchLinks.appendChild(paragraph);
+        }
+        renderedCustomSwitchCount = data.custom_switch_count;
+      }
       document.querySelectorAll("[data-dew-heaters]").forEach((element) => {
         element.hidden = !data.dew_heaters_enabled;
       });
