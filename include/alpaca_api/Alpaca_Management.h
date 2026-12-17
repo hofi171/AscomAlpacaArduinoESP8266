@@ -98,6 +98,7 @@ void registerDevice(AsyncWebServer &server, String devicename, String devicetype
 {
     LOG_DEBUG("registerDevice request - DeviceName: " + devicename + " DeviceType: " + devicetype + " DeviceNumber: " + String(devicenumber));
     RegisteredDevices.push_back( device );
+    device->registerCommonDeviceHandlers(server);
 
     if(device->hasSetupHandler()) {
         LOG_DEBUG("Calling setup handler for device: " + devicename);

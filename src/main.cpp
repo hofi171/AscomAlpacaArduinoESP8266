@@ -63,8 +63,8 @@ const int ledPin = 2; // GPIO2 is the built-in LED on most ESP8266 boards
 // define here the devicetype
 //#define IS_ALPACA_FOCUSER_DEVICE
 #define IS_ALPACA_SWITCH_DEVICE
-//#define IS_ALPACA_DOME_DEVICE
-//#define IS_ALPACA_SAFETY_MONITOR_DEVICE
+#define IS_ALPACA_DOME_DEVICE
+#define IS_ALPACA_SAFETY_MONITOR_DEVICE
 //#define IS_ALPACA_COVER_CALIBRATOR_DEVICE
 
 void setup()

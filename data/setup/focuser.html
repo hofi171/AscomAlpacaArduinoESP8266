@@ -102,11 +102,11 @@
     <section class="form-section">
       <form method="post">
         <h2>Stepper Pin Configuration</h2>
-        <label>Pin 1 (GPIO) <input type="number" name="pin1" min="0" max="16" required></label>
-        <label>Pin 2 (GPIO) <input type="number" name="pin2" min="0" max="16" required></label>
-        <label>Pin 3 (GPIO) <input type="number" name="pin3" min="0" max="16" required></label>
-        <label>Pin 4 (GPIO) <input type="number" name="pin4" min="0" max="16" required></label>
-        <p class="help-text">Each pin must be unique and must not conflict with the temperature sensor pin.</p>
+        <label>Pin 1 (GPIO or MCP23017 100-115) <input type="number" name="pin1" min="0" max="115" required></label>
+        <label>Pin 2 (GPIO or MCP23017 100-115) <input type="number" name="pin2" min="0" max="115" required></label>
+        <label>Pin 3 (GPIO or MCP23017 100-115) <input type="number" name="pin3" min="0" max="115" required></label>
+        <label>Pin 4 (GPIO or MCP23017 100-115) <input type="number" name="pin4" min="0" max="115" required></label>
+        <p class="help-text">Use GPIO 0-16 or MCP23017 100-115. Each pin must be unique and must not conflict with the temperature sensor pin.</p>
         <input type="submit" value="Save Pin Configuration">
       </form>
     </section>

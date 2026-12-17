@@ -98,26 +98,41 @@ private:
         LOG_INFO("Saved UniqueID to EEPROM: " + UniqueID);
     }
 
-    void registerCommonDeviceHandlers(AsyncWebServer &server){  
+    void dispatchCommonDeviceRequest(AsyncWebServerRequest *request) {
+        String url = request->url();
+        String endpoint = url.substring(url.lastIndexOf('/') + 1);
+        WebRequestMethodComposite method = request->method();
+
+        if (method == HTTP_PUT) {
+            if (endpoint == "action") return actionHandler(request);
+            if (endpoint == "commandblind") return commandblindHandler(request);
+            if (endpoint == "commandbool") return commandboolHandler(request);
+            if (endpoint == "commandstring") return commandstringHandler(request);
+            if (endpoint == "connect") return connectHandler(request);
+            if (endpoint == "connected") return connectedHandler(request);
+            if (endpoint == "disconnect") return disconnectHandler(request);
+        } else if (method == HTTP_GET) {
+            if (endpoint == "connected") return connectedHandler(request);
+            if (endpoint == "connecting") return connectingHandler(request);
+            if (endpoint == "description") return descriptionHandler(request);
+            if (endpoint == "devicestate") return deviceStateHandler(request);
+            if (endpoint == "driverinfo") return driverInfoHandler(request);
+            if (endpoint == "driverversion") return driverVersionHandler(request);
+            if (endpoint == "interfaceversion") return interfaceVersionHandler(request);
+            if (endpoint == "name") return nameHandler(request);
+            if (endpoint == "supportedactions") return supportedActionsHandler(request);
+        }
+
+        request->send(404, "text/plain", "Not Found");
+    }
+
+public:
+    void registerCommonDeviceHandlers(AsyncWebServer &server) {
         LOG_DEBUG("Registering common device handlers for DeviceName: " + DeviceName + " DeviceType: " + DeviceType + " DeviceNumber: " + String(DeviceNumber));
-        LOG_DEBUG("Registering action handler at URL: " + (String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/action"));
-        server.on((String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/action").c_str(), HTTP_PUT, [this](AsyncWebServerRequest *request){ this->actionHandler(request); });
-        server.on((String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/commandblind").c_str(), HTTP_PUT, [this](AsyncWebServerRequest *request){ this->commandblindHandler(request); });
-        server.on((String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/commandbool").c_str(), HTTP_PUT, [this](AsyncWebServerRequest *request){ this->commandboolHandler(request); });
-        server.on((String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/commandstring").c_str(), HTTP_PUT, [this](AsyncWebServerRequest *request){ this->commandstringHandler(request); });
-        server.on((String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/connect").c_str(), HTTP_PUT, [this](AsyncWebServerRequest *request){ this->connectHandler(request); });
-        server.on((String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/connected").c_str(), HTTP_GET, [this](AsyncWebServerRequest *request){ this->connectedHandler(request); });
-        server.on((String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/connected").c_str(), HTTP_PUT, [this](AsyncWebServerRequest *request){ this->connectedHandler(request); });
-        server.on((String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/connecting").c_str(), HTTP_GET, [this](AsyncWebServerRequest *request){ this->connectingHandler(request); });
-        server.on((String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/description").c_str(), HTTP_GET, [this](AsyncWebServerRequest *request){ this->descriptionHandler(request); });
-        server.on((String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/devicestate").c_str(), HTTP_GET, [this](AsyncWebServerRequest *request){ this->deviceStateHandler(request); });
-        server.on((String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/disconnect").c_str(), HTTP_PUT, [this](AsyncWebServerRequest *request){ this->disconnectHandler(request); });
-        server.on((String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/driverinfo").c_str(), HTTP_GET, [this](AsyncWebServerRequest *request){ this->driverInfoHandler(request); });
-        server.on((String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/driverversion").c_str(), HTTP_GET, [this](AsyncWebServerRequest *request){ this->driverVersionHandler(request); });
-        server.on((String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/interfaceversion").c_str(), HTTP_GET, [this](AsyncWebServerRequest *request){ this->interfaceVersionHandler(request); });
-        server.on((String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/name").c_str(), HTTP_GET, [this](AsyncWebServerRequest *request){ this->nameHandler(request); });
-        server.on((String("/api/v")+String(InterfaceVersion)+"/" + DeviceType + "/" + DeviceNumber + "/supportedactions").c_str(), HTTP_GET, [this](AsyncWebServerRequest *request){ this->supportedActionsHandler(request); });
-        LOG_DEBUG("registerCommonDeviceHandlers Done!");
+        String basePath = String("/api/v") + String(InterfaceVersion) + "/" + DeviceType + "/" + String(DeviceNumber);
+        server.on(AsyncURIMatcher::dir(basePath), HTTP_ANY,
+                  [this](AsyncWebServerRequest *request) { this->dispatchCommonDeviceRequest(request); });
+        LOG_INFO("Common Alpaca route registered; free heap: %u", ESP.getFreeHeap());
     }
 
 protected:
@@ -163,7 +178,7 @@ public:
     virtual void setupHandler(AsyncWebServerRequest *request) = 0;
 
     //Constructor and getters
-    AplacaDevice( String devicename, String devicetype, int devicenumber, AsyncWebServer &server, bool hasSetup=false) {
+    AplacaDevice( String devicename, String devicetype, int devicenumber, AsyncWebServer &, bool hasSetup=false) {
         DeviceName = devicename;
         DeviceType = devicetype;
         DeviceNumber = devicenumber;
@@ -176,7 +191,6 @@ public:
             LOG_INFO("Generated new UniqueID: " + UniqueID);
         }
         
-        registerCommonDeviceHandlers(server);
     }
     ~AplacaDevice() {}
 

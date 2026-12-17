@@ -3,6 +3,7 @@
 
 #include <ArduinoJson.h>
 #include "SetupWeb.h"
+#include "ExtendedGPIO.h"
 #include "alpaca_api/Alpaca_Device_CoverCalibrator.h"
 #ifdef ESP32
   #include <ESP32Servo.h>
@@ -133,7 +134,7 @@ private:
     
     // Check sensors if available
     if (coverOpenSensorPin >= 0 && coverState == COVER_MOVING) {
-      if (digitalRead(coverOpenSensorPin) == LOW) {
+      if (extendedDigitalRead(coverOpenSensorPin) == LOW) {
         coverState = COVER_OPEN;
         coverMoving = false;
         LOG_DEBUG("Cover is now OPEN (sensor triggered)");
@@ -142,7 +143,7 @@ private:
     }
     
     if (coverCloseSensorPin >= 0 && coverState == COVER_MOVING) {
-      if (digitalRead(coverCloseSensorPin) == LOW) {
+      if (extendedDigitalRead(coverCloseSensorPin) == LOW) {
         coverState = COVER_CLOSED;
         coverMoving = false;
         LOG_DEBUG("Cover is now CLOSED (sensor triggered)");
@@ -181,8 +182,8 @@ private:
       LOG_INFO("Cover movement complete. State:", coverState == COVER_OPEN ? "OPEN" : "CLOSED");
       
       // Stop cover motor (if pins are configured)
-      if (coverOpenPin >= 0) digitalWrite(coverOpenPin, LOW);
-      if (coverClosePin >= 0) digitalWrite(coverClosePin, LOW);
+      if (coverOpenPin >= 0) extendedDigitalWrite(coverOpenPin, LOW);
+      if (coverClosePin >= 0) extendedDigitalWrite(coverClosePin, LOW);
     }
   }
   
@@ -195,8 +196,8 @@ private:
     
     unsigned long currentTime = millis();
     unsigned long elapsed = currentTime - brightnessStartTime;
-    
-    if (elapsed >= brightnessDuration) {
+  
+    if (elapsed >= brightnessDuration || brightnessDuration == -1) {
       // Brightness adjustment complete
       currentBrightness = targetBrightness;
       calibratorChanging = false;
@@ -226,9 +227,14 @@ private:
    */
   void updateCalibratorOutput() {
     if (relayPin < 0) return;
+    if (isMCP23017Pin(relayPin) && !extendedGPIO.isAvailable()) {
+      LOG_ERROR("Cannot set relay output: MCP23017 is unavailable");
+      return;
+    }
     
     // Determine relay state: on if targetBrightness > 0, off if 0
     bool relayOn = (targetBrightness > 0);
+    LOG_INFO("targetBrightness:", targetBrightness > 0 ? "ON" : "OFF");
     
     // Handle inverted logic if relay is active-low
     int relayState = relayOn ? HIGH : LOW;
@@ -236,8 +242,41 @@ private:
       relayState = relayOn ? LOW : HIGH;
     }
     
-    digitalWrite(relayPin, relayState);
-    LOG_DEBUG("Relay output set to:", relayState == HIGH ? "HIGH (ON)" : "LOW (OFF)");
+    extendedDigitalWrite(relayPin, relayState);
+    LOG_INFO("Relay output set to:", relayState == HIGH ? "HIGH (ON)" : "LOW (OFF)");
+  }
+
+  void configureRelayPin(int newRelayPin) {
+    if (newRelayPin == relayPin) return;
+
+    if (relayPin >= 0) {
+      extendedDigitalWrite(relayPin, relayInverted ? HIGH : LOW);
+    }
+
+    relayPin = newRelayPin;
+    if (relayPin >= 0) {
+      extendedPinMode(relayPin, OUTPUT);
+      updateCalibratorOutput();
+    }
+  }
+
+  bool isSupportedDigitalPin(int pin) const {
+    return pin == -1 || (pin >= 0 && pin <= 16) || isMCP23017Pin(pin);
+  }
+
+  void configureCoverPins() {
+    if (!useServo) {
+      if (coverOpenPin >= 0) {
+        extendedPinMode(coverOpenPin, OUTPUT);
+        extendedDigitalWrite(coverOpenPin, LOW);
+      }
+      if (coverClosePin >= 0) {
+        extendedPinMode(coverClosePin, OUTPUT);
+        extendedDigitalWrite(coverClosePin, LOW);
+      }
+    }
+    if (coverOpenSensorPin >= 0) extendedPinMode(coverOpenSensorPin, INPUT_PULLUP);
+    if (coverCloseSensorPin >= 0) extendedPinMode(coverCloseSensorPin, INPUT_PULLUP);
   }
 
 public:
@@ -287,14 +326,21 @@ public:
   {
     // Load settings from EEPROM before initializing pins
     loadSettingsFromEEPROM();
+    if (useServo && isMCP23017Pin(coverOpenPin)) {
+      LOG_ERROR("Servo control requires a native GPIO pin; disabling servo mode");
+      useServo = false;
+    }
     
     // Initialize relay pin
     if (relayPin >= 0) {
-      pinMode(relayPin, OUTPUT);
+      extendedPinMode(relayPin, OUTPUT);
       // Set initial state to off
       int initialState = relayInverted ? HIGH : LOW;
-      digitalWrite(relayPin, initialState);
-      LOG_DEBUG("Relay pin initialized - Pin:", relayPin, ", Inverted:", relayInverted ? "true" : "false");
+      extendedDigitalWrite(relayPin, initialState);
+      if (isMCP23017Pin(relayPin) && !extendedGPIO.isAvailable()) {
+        LOG_ERROR("Relay uses MCP23017 pin but the expander is unavailable");
+      }
+      LOG_INFO("Relay pin initialized - Pin:", relayPin, ", Inverted:", relayInverted ? "true" : "false");
     }
     
     // Initialize servo for cover control
@@ -304,25 +350,8 @@ public:
       coverServo.write(servoClosedAngle);  // Initialize to closed position
       currentServoAngle = servoClosedAngle;
       LOG_DEBUG("Servo initialized on pin:", coverOpenPin, " - Open angle:", servoOpenAngle, " Closed angle:", servoClosedAngle);
-    } else if (!useServo) {
-      // Initialize motor control pins (only if not using servo)
-      if (coverOpenPin >= 0) {
-        pinMode(coverOpenPin, OUTPUT);
-        digitalWrite(coverOpenPin, LOW);
-      }
-      if (coverClosePin >= 0) {
-        pinMode(coverClosePin, OUTPUT);
-        digitalWrite(coverClosePin, LOW);
-      }
     }
-    
-    // Initialize sensor pins
-    if (coverOpenSensorPin >= 0) {
-      pinMode(coverOpenSensorPin, INPUT_PULLUP);
-    }
-    if (coverCloseSensorPin >= 0) {
-      pinMode(coverCloseSensorPin, INPUT_PULLUP);
-    }
+    configureCoverPins();
     
     LOG_DEBUG("ArduinoCoverCalibrator created - Relay Control (On/Off only), Servo:", useServo ? "enabled" : "disabled");
   }
@@ -366,7 +395,7 @@ public:
     // For relay control, any brightness > 0 turns relay on
     // Clamp to maxBrightness (which is 1 for relay)
     if (brightness < 0 || brightness > maxBrightness) {
-      LOG_DEBUG("Invalid brightness: " + String(brightness) + " (valid range: 0-" + String(maxBrightness) + ")");
+      LOG_INFO("Invalid brightness: " + String(brightness) + " (valid range: 0-" + String(maxBrightness) + ")");
       return;
     }
     
@@ -395,8 +424,8 @@ public:
       LOG_DEBUG("Moving servo to closed angle:", servoClosedAngle);
     } else {
       // Control cover motor
-      if (coverOpenPin >= 0) digitalWrite(coverOpenPin, LOW);
-      if (coverClosePin >= 0) digitalWrite(coverClosePin, HIGH);
+      if (coverOpenPin >= 0) extendedDigitalWrite(coverOpenPin, LOW);
+      if (coverClosePin >= 0) extendedDigitalWrite(coverClosePin, HIGH);
     }
   }
   
@@ -406,8 +435,8 @@ public:
     
     if (!useServo) {
       // Stop cover motor
-      if (coverOpenPin >= 0) digitalWrite(coverOpenPin, LOW);
-      if (coverClosePin >= 0) digitalWrite(coverClosePin, LOW);
+      if (coverOpenPin >= 0) extendedDigitalWrite(coverOpenPin, LOW);
+      if (coverClosePin >= 0) extendedDigitalWrite(coverClosePin, LOW);
     }
     // Servo will maintain its current position
     
@@ -433,8 +462,8 @@ public:
       LOG_DEBUG("Moving servo to open angle:", servoOpenAngle);
     } else {
       // Control cover motor
-      if (coverClosePin >= 0) digitalWrite(coverClosePin, LOW);
-      if (coverOpenPin >= 0) digitalWrite(coverOpenPin, HIGH);
+      if (coverClosePin >= 0) extendedDigitalWrite(coverClosePin, LOW);
+      if (coverOpenPin >= 0) extendedDigitalWrite(coverOpenPin, HIGH);
     }
   }
   
@@ -481,8 +510,9 @@ public:
    */
   bool getRelayState() const {
     if (relayPin < 0) return false;
+    if (isMCP23017Pin(relayPin) && !extendedGPIO.isAvailable()) return false;
     
-    int pinState = digitalRead(relayPin);
+    int pinState = extendedDigitalRead(relayPin);
     bool relayOn = (pinState == HIGH);
     
     // Account for inverted logic
@@ -518,6 +548,10 @@ public:
    * @param enable Set to true to use servo for cover control
    */
   void setServoEnabled(bool enable) {
+    if (enable && isMCP23017Pin(coverOpenPin)) {
+      LOG_ERROR("Servo control requires a native GPIO pin");
+      return;
+    }
     if (enable && !useServo && coverOpenPin >= 0) {
       // Enable servo
       if (!coverServo.attached()) {
@@ -748,13 +782,31 @@ public:
         int newCoverClosePin = request->getParam("cover_close_pin", true)->value().toInt();
         int newCoverOpenSensorPin = request->getParam("cover_open_sensor_pin", true)->value().toInt();
         int newCoverCloseSensorPin = request->getParam("cover_close_sensor_pin", true)->value().toInt();
-        
-        relayPin = newRelayPin;
-        coverOpenPin = newCoverOpenPin;
-        coverClosePin = newCoverClosePin;
-        coverOpenSensorPin = newCoverOpenSensorPin;
-        coverCloseSensorPin = newCoverCloseSensorPin;
-        message = "GPIO configuration updated.";
+
+        if (!isSupportedDigitalPin(newRelayPin) || !isSupportedDigitalPin(newCoverOpenPin) ||
+            !isSupportedDigitalPin(newCoverClosePin) || !isSupportedDigitalPin(newCoverOpenSensorPin) ||
+            !isSupportedDigitalPin(newCoverCloseSensorPin) ||
+            (useServo && (newCoverOpenPin < 0 || isMCP23017Pin(newCoverOpenPin)))) {
+          message = "Pins must be -1, GPIO 0-16, or MCP23017 100-115; servo requires native GPIO.";
+        } else {
+          if (!useServo) {
+            if (coverOpenPin >= 0) extendedDigitalWrite(coverOpenPin, LOW);
+            if (coverClosePin >= 0) extendedDigitalWrite(coverClosePin, LOW);
+          } else if (coverServo.attached()) {
+            coverServo.detach();
+          }
+          configureRelayPin(newRelayPin);
+          coverOpenPin = newCoverOpenPin;
+          coverClosePin = newCoverClosePin;
+          coverOpenSensorPin = newCoverOpenSensorPin;
+          coverCloseSensorPin = newCoverCloseSensorPin;
+          if (useServo) {
+            coverServo.attach(coverOpenPin, SERVO_MIN_PULSE, SERVO_MAX_PULSE);
+            coverServo.write(currentServoAngle);
+          }
+          configureCoverPins();
+          message = "GPIO configuration updated.";
+        }
       }
 
       if (request->hasParam("cover_duration", true)) {
@@ -762,23 +814,32 @@ public:
         if (newCoverDuration >= 1000 && newCoverDuration <= 300000) {
           coverDuration = (unsigned long)newCoverDuration;
           message = "Duration updated.";
+        } else {
+          message = "Duration must be between 1000 and 300000 ms.";
         }
       }
 
       if (request->hasParam("relay_inverted_update", true)) {
         relayInverted = request->hasParam("relay_inverted", true);
+        updateCalibratorOutput();
         message = "Relay polarity updated.";
       }
 
       if (request->hasParam("servo_update", true)) {
-        useServo = request->hasParam("use_servo", true);
-        if (request->hasParam("servo_open_angle", true)) {
-          servoOpenAngle = request->getParam("servo_open_angle", true)->value().toInt();
+        bool enableServo = request->hasParam("use_servo", true);
+        if (enableServo && (coverOpenPin < 0 || isMCP23017Pin(coverOpenPin))) {
+          message = "Servo requires a configured native GPIO pin (0-16).";
+        } else {
+          if (enableServo != useServo) setServoEnabled(enableServo);
+          configureCoverPins();
+          if (request->hasParam("servo_open_angle", true)) {
+            servoOpenAngle = request->getParam("servo_open_angle", true)->value().toInt();
+          }
+          if (request->hasParam("servo_closed_angle", true)) {
+            servoClosedAngle = request->getParam("servo_closed_angle", true)->value().toInt();
+          }
+          message = "Servo configuration updated.";
         }
-        if (request->hasParam("servo_closed_angle", true)) {
-          servoClosedAngle = request->getParam("servo_closed_angle", true)->value().toInt();
-        }
-        message = "Servo configuration updated.";
       }
 
       saveSettingsToEEPROM();
@@ -801,6 +862,7 @@ public:
       default: data["cover_state"] = "Error"; break;
     }
     data["relay_pin"] = relayPin;
+    data["relay_status"] = getRelayState();
     data["cover_open_pin"] = coverOpenPin;
     data["cover_close_pin"] = coverClosePin;
     data["cover_open_sensor_pin"] = coverOpenSensorPin;

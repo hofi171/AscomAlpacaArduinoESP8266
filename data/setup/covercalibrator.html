@@ -24,6 +24,7 @@
         <h2>Status</h2>
         <div class="info-row"><span>Cover State</span><span id="cover_state">--</span></div>
         <div class="info-row"><span>Relay Pin</span><span id="relay_pin_display">--</span></div>
+        <div class="info-row"><span>Relay Status</span><span id="relay_status_display">--</span></div>
         <div class="info-row"><span>Open Pin / Servo Pin</span><span id="cover_open_pin_display">--</span></div>
         <div class="info-row"><span>Close Pin</span><span id="cover_close_pin_display">--</span></div>
         <div class="info-row"><span>Duration</span><span id="cover_duration_display">--</span></div>
@@ -37,11 +38,12 @@
       <div class="form-section">
         <form method="post">
           <h2>GPIO Configuration</h2>
-          <label>Relay Pin <input type="number" name="relay_pin" min="-1" max="16" required></label>
-          <label>Open Pin <input type="number" name="cover_open_pin" min="-1" max="16" required></label>
-          <label>Close Pin <input type="number" name="cover_close_pin" min="-1" max="16" required></label>
-          <label>Open Sensor <input type="number" name="cover_open_sensor_pin" min="-1" max="16" required></label>
-          <label>Close Sensor <input type="number" name="cover_close_sensor_pin" min="-1" max="16" required></label>
+          <label>Relay Pin (GPIO or MCP23017 100-115) <input type="number" name="relay_pin" min="-1" max="115" required></label>
+          <label>Open Pin (GPIO or MCP23017 100-115) <input type="number" name="cover_open_pin" min="-1" max="115" required></label>
+          <label>Close Pin (GPIO or MCP23017 100-115) <input type="number" name="cover_close_pin" min="-1" max="115" required></label>
+          <label>Open Sensor (GPIO or MCP23017 100-115) <input type="number" name="cover_open_sensor_pin" min="-1" max="115" required></label>
+          <label>Close Sensor (GPIO or MCP23017 100-115) <input type="number" name="cover_close_sensor_pin" min="-1" max="115" required></label>
+          <p class="help-text">Servo control requires native GPIO 0-16. MCP23017 pins support digital relay, motor and sensor I/O.</p>
           <input type="hidden" name="page" value="gpio">
           <input type="submit" value="Save">
         </form>

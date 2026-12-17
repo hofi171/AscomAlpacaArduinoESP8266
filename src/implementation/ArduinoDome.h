@@ -628,13 +628,21 @@ private:
 
             // check if Mount is Parked
             if(isMountParkedSensorActive()) {
-              
-            if (shutterPowerOnPin >= 0) {
-                //LOG_INFO("Turning off shutter power");
-              digitalWrite(shutterPowerOnPin, shutterPowerOnLowActive ? HIGH : LOW);
-            } else if (shutterOpenDrivePin >= 0) {
-              digitalWrite(shutterOpenDrivePin, shutterOpenDriveLowActive ? HIGH : LOW);
-              } 
+              if (shutterPowerOnPin >= 0) {
+                  //LOG_INFO("Turning off shutter power");
+                digitalWrite(shutterPowerOnPin, shutterPowerOnLowActive ? HIGH : LOW);
+              } else if (shutterOpenDrivePin >= 0) {
+                digitalWrite(shutterOpenDrivePin, shutterOpenDriveLowActive ? HIGH : LOW);
+                } 
+            }
+          }else{
+                if(isMountParkedSensorActive()) {
+              if (shutterPowerOnPin >= 0) {
+                  //LOG_INFO("Turning on shutter power");
+                digitalWrite(shutterPowerOnPin, shutterPowerOnLowActive ? LOW : HIGH);
+              } else if (shutterOpenDrivePin >= 0) {
+                digitalWrite(shutterOpenDrivePin, shutterOpenDriveLowActive ? LOW : HIGH);
+                } 
             }
           }
           break;
@@ -652,6 +660,15 @@ private:
             } else if (shutterCloseDrivePin >= 0) {
               digitalWrite(shutterCloseDrivePin, shutterCloseDriveLowActive ? HIGH : LOW);
               }
+            }
+          }else{
+            if(isMountParkedSensorActive()) {
+              if (shutterPowerOnPin >= 0) {
+                  //LOG_INFO("Turning on shutter power");
+                digitalWrite(shutterPowerOnPin, shutterPowerOnLowActive ? LOW : HIGH);
+              } else if (shutterCloseDrivePin >= 0) {
+                digitalWrite(shutterCloseDrivePin, shutterCloseDriveLowActive ? LOW : HIGH);
+                } 
             }
           }
           break;
@@ -994,6 +1011,8 @@ public:
     LOG_INFO("Closing shutter");
     shutterStatus = SHUTTER_CLOSING;
     shutterStartTime = millis();
+    if(isMountParkedSensorActive()) {
+      LOG_INFO("Mount is parked, enabling shutter power");
     
     if (shutterPowerOnPin >= 0) {
       if (shutterDirectionPin >= 0) digitalWrite(shutterDirectionPin, shutterDirectionLowActive ? HIGH : LOW); // close direction
@@ -1001,6 +1020,9 @@ public:
     } else if (shutterCloseDrivePin >= 0) {
       digitalWrite(shutterOpenDrivePin, shutterOpenDriveLowActive ? HIGH : LOW); // inactive
       digitalWrite(shutterCloseDrivePin, shutterCloseDriveLowActive ? LOW : HIGH); // active
+    }
+    }else{
+      LOG_INFO("Mount is not parked, shutter power will not be enabled");
     }
   }
   
@@ -1037,12 +1059,17 @@ public:
     shutterStatus = SHUTTER_OPENING;
     shutterStartTime = millis();
     
-    if (shutterPowerOnPin >= 0) {
-      if (shutterDirectionPin >= 0) digitalWrite(shutterDirectionPin, shutterDirectionLowActive ? LOW : HIGH); // open direction
-      digitalWrite(shutterPowerOnPin, shutterPowerOnLowActive ? LOW : HIGH); // enable
-    } else if (shutterOpenDrivePin >= 0) {
-      digitalWrite(shutterCloseDrivePin, shutterCloseDriveLowActive ? HIGH : LOW); // inactive
-      digitalWrite(shutterOpenDrivePin, shutterOpenDriveLowActive ? LOW : HIGH); // active
+    if(isMountParkedSensorActive()) {
+      LOG_INFO("Mount is parked, enabling shutter power");    
+      if (shutterPowerOnPin >= 0) {
+        if (shutterDirectionPin >= 0) digitalWrite(shutterDirectionPin, shutterDirectionLowActive ? LOW : HIGH); // open direction
+        digitalWrite(shutterPowerOnPin, shutterPowerOnLowActive ? LOW : HIGH); // enable
+      } else if (shutterOpenDrivePin >= 0) {
+        digitalWrite(shutterCloseDrivePin, shutterCloseDriveLowActive ? HIGH : LOW); // inactive
+        digitalWrite(shutterOpenDrivePin, shutterOpenDriveLowActive ? LOW : HIGH); // active
+      }  
+    } else {
+    LOG_INFO("Mount is not parked, shutter power will not be enabled");
     }
   }
   
@@ -1221,9 +1248,8 @@ public:
   void setupHandler(AsyncWebServerRequest *request) override {
     LOG_INFO("Received dome setup request - Method: " + String(request->method() == HTTP_POST ? "POST" : "GET"));
 
-    String baseUrl = "/setup/v1/dome/" + String(GetDeviceNumber()) + "/setup";
-
     if (request->method() == HTTP_POST) {
+      String baseUrl = "/setup/v1/dome/" + String(GetDeviceNumber()) + "/setup";
       String message;
 
       // Carry ?page=... from the form action URL back into the redirect

@@ -4,6 +4,7 @@
 #define ARDUINO_FOCUSER_H
 
 #include "alpaca_api/Alpaca_Device_Focuser.h"
+#include "ExtendedGPIO.h"
 #include "ArduinoStepper.h"
 #include <OneWire.h>
 #include <DallasTemperature.h>
@@ -642,9 +643,11 @@ public:
         int pin3 = request->getParam("pin3", true)->value().toInt();
         int pin4 = request->getParam("pin4", true)->value().toInt();
         
-        // Validate pin numbers (ESP8266 GPIO 0-16)
-        if (pin1 >= 0 && pin1 <= 16 && pin2 >= 0 && pin2 <= 16 && 
-            pin3 >= 0 && pin3 <= 16 && pin4 >= 0 && pin4 <= 16) {
+        bool validPins = ((pin1 >= 0 && pin1 <= 16) || isMCP23017Pin(pin1)) &&
+                 ((pin2 >= 0 && pin2 <= 16) || isMCP23017Pin(pin2)) &&
+                 ((pin3 >= 0 && pin3 <= 16) || isMCP23017Pin(pin3)) &&
+                 ((pin4 >= 0 && pin4 <= 16) || isMCP23017Pin(pin4));
+        if (validPins) {
           // Check for duplicate pins
           if (pin1 != pin2 && pin1 != pin3 && pin1 != pin4 && 
               pin2 != pin3 && pin2 != pin4 && pin3 != pin4) {
@@ -659,7 +662,7 @@ public:
             message += "Error: Duplicate pin numbers not allowed<br>";
           }
         } else {
-          message += "Error: Pin numbers must be between 0 and 16<br>";
+          message += "Error: Pins must be GPIO 0-16 or MCP23017 100-115<br>";
         }
       }
       
@@ -836,14 +839,14 @@ public:
     html += "<div class='form-section'>";
     html += "<form method='POST' action='/setup/v1/focuser/" + String(GetDeviceNumber()) + "/setup'>";
     html += "<h2>Stepper Pin Configuration</h2>";
-    html += "<label for='pin1'>Pin 1 (GPIO):</label>";
-    html += "<input type='number' id='pin1' name='pin1' min='0' max='16' value='" + String(stepper->getPin1()) + "' required>";
-    html += "<label for='pin2'>Pin 2 (GPIO):</label>";
-    html += "<input type='number' id='pin2' name='pin2' min='0' max='16' value='" + String(stepper->getPin2()) + "' required>";
-    html += "<label for='pin3'>Pin 3 (GPIO):</label>";
-    html += "<input type='number' id='pin3' name='pin3' min='0' max='16' value='" + String(stepper->getPin3()) + "' required>";
-    html += "<label for='pin4'>Pin 4 (GPIO):</label>";
-    html += "<input type='number' id='pin4' name='pin4' min='0' max='16' value='" + String(stepper->getPin4()) + "' required>";
+    html += "<label for='pin1'>Pin 1 (GPIO or MCP23017 100-115):</label>";
+    html += "<input type='number' id='pin1' name='pin1' min='0' max='115' value='" + String(stepper->getPin1()) + "' required>";
+    html += "<label for='pin2'>Pin 2 (GPIO or MCP23017 100-115):</label>";
+    html += "<input type='number' id='pin2' name='pin2' min='0' max='115' value='" + String(stepper->getPin2()) + "' required>";
+    html += "<label for='pin3'>Pin 3 (GPIO or MCP23017 100-115):</label>";
+    html += "<input type='number' id='pin3' name='pin3' min='0' max='115' value='" + String(stepper->getPin3()) + "' required>";
+    html += "<label for='pin4'>Pin 4 (GPIO or MCP23017 100-115):</label>";
+    html += "<input type='number' id='pin4' name='pin4' min='0' max='115' value='" + String(stepper->getPin4()) + "' required>";
     html += "<div class='help-text' style='color: #ff6600;'><strong>Warning:</strong> Changing pins will immediately reconfigure GPIO. Verify motor connections!</div>";
     html += "<input type='submit' value='Set Stepper Pins'>";
     html += "</form>";

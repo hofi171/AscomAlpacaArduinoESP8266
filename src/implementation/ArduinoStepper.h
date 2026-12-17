@@ -3,12 +3,17 @@
 
 #include <Arduino.h>
 #include <EEPROM.h>
+#include "ExtendedGPIO.h"
 #include "ArduinoStepper_Types.h"
 
 class ArduinoStepper
 {
 private:
     /* data */
+void pinMode(int pin, uint8_t mode) { extendedPinMode(pin, mode); }
+void digitalWrite(int pin, uint8_t value) { extendedDigitalWrite(pin, value); }
+bool isSupportedPin(int pin) const { return (pin >= 0 && pin <= 16) || isMCP23017Pin(pin); }
+
 eSTEPMODE StepperMode = FullStep2Phase;
 
 #define POSSAVETOEEPROMTIME 2000
@@ -286,8 +291,8 @@ void loadPinsFromEEPROM() {
     ULN2003_Pin3 = EEPROM.read(EEPROM_PINS_ADDRESS + 2);
     ULN2003_Pin4 = EEPROM.read(EEPROM_PINS_ADDRESS + 3);
     
-    // Validate pin numbers (ESP8266 GPIO 0-16)
-    if(ULN2003_Pin1 > 16 || ULN2003_Pin2 > 16 || ULN2003_Pin3 > 16 || ULN2003_Pin4 > 16) {
+     if(!isSupportedPin(ULN2003_Pin1) || !isSupportedPin(ULN2003_Pin2) ||
+       !isSupportedPin(ULN2003_Pin3) || !isSupportedPin(ULN2003_Pin4)) {
       LOG_WARN("Invalid pin values in EEPROM, using defaults");
       setDefaultPins();
       savePinsToEEPROM();

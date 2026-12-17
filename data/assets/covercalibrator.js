@@ -45,6 +45,7 @@
       }
       document.getElementById("cover_state").textContent = data.cover_state;
       document.getElementById("relay_pin_display").textContent = data.relay_pin;
+      document.getElementById("relay_status_display").textContent = data.relay_status ? "On" : "Off";
       document.getElementById("cover_open_pin_display").textContent = data.cover_open_pin;
       document.getElementById("cover_close_pin_display").textContent = data.cover_close_pin;
       document.getElementById("cover_duration_display").textContent = `${data.cover_duration} ms`;

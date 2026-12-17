@@ -25,9 +25,9 @@
       <form method="post">
         <h2>Sensor Pin Configuration</h2>
         <label>Safety Sensor Pin
-          <input type="number" name="sensor_pin" min="-1" max="16" required>
+          <input type="number" name="sensor_pin" min="-1" max="115" required>
         </label>
-        <p class="help-text">Use -1 to disable. HIGH indicates safe.</p>
+        <p class="help-text">Use -1 to disable. GPIO 0-16 or MCP23017 100-115; HIGH indicates safe.</p>
         <input type="submit" value="Save Sensor Pin">
       </form>
     </section>

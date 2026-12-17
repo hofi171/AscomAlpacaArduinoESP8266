@@ -5,6 +5,7 @@
 #include <ESP8266WiFi.h>
 #include <ArduinoJson.h>
 #include "SetupWeb.h"
+#include "ExtendedGPIO.h"
 #include "alpaca_api/Alpaca_Device_SafetyMonitor.h"
 
 /**
@@ -18,11 +19,11 @@
 
 class ArduinoSafetyMonitor : public AlpacaDeviceSafetyMonitor {
 private:
-  // EEPROM layout for SafetyMonitor settings
-  // Address 278: valid marker (2 bytes, uint16_t)
-  // Address 280: safetySensorPin (4 bytes, int)
-  static const int SM_EEPROM_VALID_ADDR      = 278;
-  static const int SM_EEPROM_SENSOR_PIN_ADDR = 280;
+  // Dedicated range after Dome and CoverCalibrator settings.
+  // Address 368: valid marker (2 bytes, uint16_t)
+  // Address 370: safetySensorPin (4 bytes, int)
+  static const int SM_EEPROM_VALID_ADDR      = 368;
+  static const int SM_EEPROM_SENSOR_PIN_ADDR = 370;
   static const uint16_t SM_VALID_MARKER      = 0x5AFE;
 
   // WiFi configuration manager - NOTE: WiFi settings are managed through Dome setup page
@@ -30,6 +31,10 @@ private:
 
   // Example: Pin connected to a safety sensor
   int safetySensorPin;
+
+  bool isSupportedSensorPin(int pin) const {
+    return pin == -1 || (pin >= 0 && pin <= 16) || isMCP23017Pin(pin);
+  }
   
   // Example: Safety state flags
   bool weatherSafe;
@@ -60,7 +65,7 @@ private:
     if (marker == SM_VALID_MARKER) {
       int pin;
       EEPROM.get(SM_EEPROM_SENSOR_PIN_ADDR, pin);
-      if (pin >= -1 && pin <= 16) {
+      if (isSupportedSensorPin(pin)) {
         safetySensorPin = pin;
         LOG_DEBUG("ArduinoSafetyMonitor loaded sensor pin from EEPROM: " + String(safetySensorPin));
       }
@@ -74,7 +79,9 @@ private:
   bool checkSensors() {
     // Example: Read digital sensor from pin
     // In a real implementation, you would read actual sensors
-    bool sensorState = (safetySensorPin >= 0) ? (digitalRead(safetySensorPin) == HIGH) : true;
+    bool sensorState = safetySensorPin < 0 ||
+      ((!isMCP23017Pin(safetySensorPin) || extendedGPIO.isAvailable()) &&
+       extendedDigitalRead(safetySensorPin) == HIGH);
     
     // Example: Check multiple safety conditions
     weatherSafe = checkWeatherConditions();
@@ -159,7 +166,7 @@ public:
 
     // Initialize the sensor pin if provided
     if (safetySensorPin >= 0) {
-      pinMode(safetySensorPin, INPUT);
+      extendedPinMode(safetySensorPin, INPUT);
       LOG_DEBUG("ArduinoSafetyMonitor initialized with sensor pin: " + String(safetySensorPin));
     }
     
@@ -198,19 +205,19 @@ public:
 
       if (request->hasParam("sensor_pin", true)) {
         int newPin = request->getParam("sensor_pin", true)->value().toInt();
-        if (newPin >= -1 && newPin <= 16) {
+        if (isSupportedSensorPin(newPin)) {
           if (safetySensorPin >= 0) {
-            pinMode(safetySensorPin, INPUT);
+            extendedPinMode(safetySensorPin, INPUT);
           }
           safetySensorPin = newPin;
           if (safetySensorPin >= 0) {
-            pinMode(safetySensorPin, INPUT);
+            extendedPinMode(safetySensorPin, INPUT);
           }
           savePinToEEPROM();
           message += "Sensor pin saved: " + String(safetySensorPin) + "<br>";
           LOG_DEBUG("ArduinoSafetyMonitor sensor pin updated to: " + String(safetySensorPin));
         } else {
-          message += "Error: Invalid pin value (use -1 to 16).<br>";
+          message += "Error: Pin must be -1, GPIO 0-16, or MCP23017 100-115.<br>";
         }
       }
 
