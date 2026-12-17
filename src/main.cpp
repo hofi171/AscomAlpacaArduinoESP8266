@@ -188,7 +188,7 @@ void setup()
     // ### DEVICE TYPE ARDUINO SWITCH DEVICE ###
     #ifdef IS_ALPACA_SWITCH_DEVICE
     LOG_INFO("Start switchDevice = new ArduinoSwitch(...);");
-    switchDevice = new ArduinoSwitch(HOSTNAME, 0, "Arduino Alpaca Switch based on ESP8266", server, 11);
+    switchDevice = new ArduinoSwitch(HOSTNAME, 0, "Arduino Alpaca Switch based on ESP8266", server, 11, false);
     LOG_INFO("Done switchDevice = new ArduinoSwitch(...);");
     server.on("/api/ui/switch/data", HTTP_GET, [](AsyncWebServerRequest *request) {
       if (switchDevice == nullptr) {

@@ -22,6 +22,7 @@
             <option value="2">DHT22 Temp</option>
             <option value="3">DHT22 Humidity</option>
             <option value="4">DS18B20 Temp</option>
+            <option value="7">Digital Input</option>
           </select>
         </label>
         <p id="type-help" class="help-text"></p>
@@ -29,12 +30,13 @@
         <label>Max Value <input type="number" step="any" data-name="swmax_"></label>
         <label>Step Size <input type="number" step="any" data-name="swstep_"></label>
         <label>Current Value <input type="number" step="any" data-name="swval_"></label>
-        <label>GPIO Output Pin (-1 = none) <input type="number" min="-1" max="16" data-name="swpin_"></label>
+        <label>GPIO/MCP Digital Pin (-1 = none; 100-115 = MCP23017) <input type="number" min="-1" max="115" data-name="swpin_"></label>
         <label>Temp Input GPIO (DHT22 data pin) <input type="number" min="-1" max="16" data-name="swtempin_"></label>
         <label>Heater Temp GPIO (DS18B20/NTC; 17=A0) <input type="number" min="-1" max="17" data-name="swheatertemp_"></label>
         <label class="checkbox"><input type="checkbox" data-name="swrw_"> Can Write (R/W)</label>
         <label class="checkbox"><input type="checkbox" data-name="swasync_"> Async</label>
         <label class="checkbox"><input type="checkbox" data-name="swpwm_"> PWM output</label>
+        <p class="help-text">MCP23017 pins support digital I/O only; PWM requires native GPIO 0-16.</p>
         <input type="submit" value="Save Switch">
       </form>
     </section>

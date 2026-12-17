@@ -25,12 +25,31 @@
     0: "GPIO Pin controls the output. Value is the switch value.",
     2: "Temp Input GPIO is the DHT22 data pin. Value is read-only ambient temperature.",
     3: "Temp Input GPIO is the DHT22 data pin. Value is read-only humidity.",
-    4: "Heater Temp GPIO is the DS18B20 pin. Value is read-only temperature."
+    4: "Heater Temp GPIO is the DS18B20 pin. Value is read-only temperature.",
+    7: "Read-only digital input. GPIO pins 0-16 and MCP23017 pins 100-115 are supported. LOW reports Min Value; HIGH reports Max Value."
   };
   const typeSelect = document.querySelector("[data-name='swtype_']");
+  const valueInput = document.querySelector("[data-name='swval_']");
+  const canWriteInput = document.querySelector("[data-name='swrw_']");
+  const canAsyncInput = document.querySelector("[data-name='swasync_']");
+  const pwmInput = document.querySelector("[data-name='swpwm_']");
+  const updateTypeControls = () => {
+    const isDigitalInput = typeSelect.value === "7";
+    if (isDigitalInput) {
+      canWriteInput.checked = false;
+      canAsyncInput.checked = false;
+      pwmInput.checked = false;
+    }
+    canWriteInput.disabled = isDigitalInput;
+    canAsyncInput.disabled = isDigitalInput;
+    pwmInput.disabled = isDigitalInput;
+    valueInput.readOnly = isDigitalInput || !canWriteInput.checked;
+  };
   typeSelect.addEventListener("change", () => {
     document.getElementById("type-help").textContent = typeHelp[typeSelect.value] || typeHelp[0];
+    updateTypeControls();
   });
+  canWriteInput.addEventListener("change", updateTypeControls);
 
   async function refresh() {
     try {
@@ -53,6 +72,7 @@
           if (input.type === "checkbox") input.checked = Boolean(sw[valueKey]);
           else input.value = sw[valueKey];
         });
+        updateTypeControls();
         typeSelect.dispatchEvent(new Event("change"));
       }
       error.hidden = true;
